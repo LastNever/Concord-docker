@@ -1,0 +1,171 @@
+name: Build & Publish Docker Image
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  schedule:
+    # Daily check for new upstream concord-net/concord releases (03:00 UTC)
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      concord_version:
+        description: "Upstream concord-net/concord release tag (e.g. latest or v0.1.0+3)"
+        required: false
+        default: "latest"
+        type: string
+
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  resolve-version:
+    name: Resolve Upstream Concord Version
+    runs-on: ubuntu-latest
+    outputs:
+      concord_version: ${{ steps.resolve.outputs.concord_version }}
+      concord_tag: ${{ steps.resolve.outputs.concord_tag }}
+      should_build: ${{ steps.check.outputs.should_build }}
+    steps:
+      - name: Resolve concord-net/concord version
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_VER: ${{ inputs.concord_version }}
+        run: |
+          if [ -n "${INPUT_VER}" ] && [ "${INPUT_VER}" != "latest" ]; then
+            RAW_TAG="${INPUT_VER}"
+          else
+            RAW_TAG="$(curl -fsSL -H "User-Agent: Concord-Docker-CI" \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              https://api.github.com/repos/concord-net/concord/releases/latest | jq -r '.tag_name')"
+          fi
+          # Docker tags do not allow '+' (e.g. v0.1.0+3 -> v0.1.0-3)
+          DOCKER_TAG="$(printf '%s' "${RAW_TAG}" | tr '+' '-')"
+          echo "concord_version=${RAW_TAG}" >> "$GITHUB_OUTPUT"
+          echo "concord_tag=${DOCKER_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved Concord release: ${RAW_TAG} (Docker tag: ${DOCKER_TAG})"
+
+      - name: Check whether build is needed
+        id: check
+        env:
+          CONCORD_TAG: ${{ steps.resolve.outputs.concord_tag }}
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # On scheduled runs, only build when upstream released a Concord tag not yet on GHCR.
+          if docker manifest inspect "ghcr.io/lastnever/concord:${CONCORD_TAG}" >/dev/null 2>&1; then
+            echo "GHCR already has tag ${CONCORD_TAG}; skipping scheduled rebuild."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "New upstream Concord tag ${CONCORD_TAG} detected; triggering build."
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-and-push:
+    name: Build & Push Multi-Arch Image
+    needs: resolve-version
+    if: needs.resolve-version.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Check Docker Hub credentials
+        id: dockerhub
+        env:
+          DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "${DH_USER}" ] && [ -n "${DH_TOKEN}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Docker Hub push enabled for ${DH_USER}/concord"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Docker Hub secrets not configured; pushing to GHCR only."
+          fi
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
+        if: steps.dockerhub.outputs.enabled == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Compute image tags & app version
+        id: meta
+        env:
+          CONCORD_TAG: ${{ needs.resolve-version.outputs.concord_tag }}
+          DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DH_ENABLED: ${{ steps.dockerhub.outputs.enabled }}
+        run: |
+          CONCORD_TAG_NO_V="${CONCORD_TAG#v}"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          APP_VER="${CONCORD_TAG}"
+          EXTRA_TAG=""
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            EXTRA_TAG="${GITHUB_REF#refs/tags/}"
+            APP_VER="${EXTRA_TAG}"
+          fi
+
+          TAGS=()
+          add_repo_tags() {
+            local repo="$1"
+            TAGS+=("${repo}:latest")
+            TAGS+=("${repo}:${CONCORD_TAG}")
+            if [ "${CONCORD_TAG_NO_V}" != "${CONCORD_TAG}" ]; then
+              TAGS+=("${repo}:${CONCORD_TAG_NO_V}")
+            fi
+            TAGS+=("${repo}:sha-${SHORT_SHA}")
+            if [ -n "${EXTRA_TAG}" ]; then
+              TAGS+=("${repo}:${EXTRA_TAG}")
+              TAGS+=("${repo}:${EXTRA_TAG#v}")
+            fi
+          }
+
+          add_repo_tags "ghcr.io/lastnever/concord"
+          if [ "${DH_ENABLED}" = "true" ]; then
+            DH_LOWER="$(printf '%s' "${DH_USER}" | tr '[:upper:]' '[:lower:]')"
+            add_repo_tags "${DH_LOWER}/concord"
+          fi
+
+          {
+            echo "app_version=${APP_VER}"
+            echo "tags<<EOF"
+            printf '%s\n' "${TAGS[@]}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build and push multi-arch Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            CONCORD_VERSION=${{ needs.resolve-version.outputs.concord_version }}
+            APP_VERSION=${{ steps.meta.outputs.app_version }}
+          secrets: |
+            github_token=${{ secrets.GITHUB_TOKEN }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

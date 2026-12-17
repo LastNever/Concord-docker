@@ -1,0 +1,280 @@
+<div align="center">
+  <img src="docs/logo.svg" alt="Concord Docker" width="420" />
+  <p><strong>All-in-One Single-Image Docker Distribution for Concord</strong></p>
+  <p>High-performance Rust Clash-compatible core <a href="https://github.com/concord-net/concord">concord-net/concord</a> · Go Control Plane · FlClash-Inspired Web UI</p>
+
+  <p>
+    <a href="https://github.com/LastNever/Concord-docker/actions/workflows/ci.yml">
+      <img src="https://github.com/LastNever/Concord-docker/actions/workflows/ci.yml/badge.svg" alt="CI" />
+    </a>
+    <a href="https://github.com/LastNever/Concord-docker/actions/workflows/docker-publish.yml">
+      <img src="https://github.com/LastNever/Concord-docker/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish" />
+    </a>
+    <a href="https://hub.docker.com/r/lastnever/concord">
+      <img src="https://img.shields.io/docker/v/lastnever/concord?sort=semver&label=Docker%20Hub&logo=docker&color=2496ED" alt="Docker Hub" />
+    </a>
+    <a href="https://github.com/LastNever/Concord-docker/pkgs/container/concord">
+      <img src="https://img.shields.io/badge/GHCR-ghcr.io%2Flastnever%2Fconcord-4F6BED?logo=github" alt="GHCR" />
+    </a>
+    <img src="https://img.shields.io/badge/Arch-amd64%20%7C%20arm64-10B981" alt="Multi-Arch" />
+    <a href="https://github.com/concord-net/concord/releases">
+      <img src="https://img.shields.io/github/v/release/concord-net/concord?label=Concord%20Core&color=F97316" alt="Concord Core" />
+    </a>
+    <a href="LICENSE">
+      <img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="License GPL-3.0" />
+    </a>
+  </p>
+
+  <p>
+    <a href="README.md">简体中文</a> · <strong>English</strong>
+  </p>
+</div>
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/dashboard-light.jpg" alt="Dashboard - Light Theme" />
+      <p align="center"><sub>Dashboard (Light Theme — Live Throughput, Core Lifecycle & One-Click Presets)</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/dashboard-dark.jpg" alt="Dashboard - Dark Theme" />
+      <p align="center"><sub>Dashboard (Dark Theme — Material You Surface Hierarchy)</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/proxies-light.jpg" alt="Proxies" />
+      <p align="center"><sub>Proxies (Policy Groups, Per-Node & Group Latency Tests, Sorting)</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/mitm-dark.jpg" alt="MITM Modules" />
+      <p align="center"><sub>MITM & Modules (Native Surge, Loon, Quantumult X & Stash Management)</sub></p>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Highlights
+
+- **Ultra-Efficient Rust Proxy Core**: Ships the latest official `concord-net/concord` Linux release (strict `SHA256SUMS` verification, including `libconcord_tsnet.so`) on `debian:trixie-slim` for glibc compatibility, supporting built-in Rust TUN, Smart groups, NaiveProxy, VLESS/REALITY, Hysteria2, TUIC, AnyTLS, Snell v6, and more.
+- **Single-Binary Go Control Plane (`concord-webui`)**: Zero-CGO binary embedding the entire React frontend via `//go:embed`. Supervises the `concord` process with start/stop/restart, zero-downtime `SIGHUP` reload, exponential crash backoff, and scheduled subscription auto-updates (bridging Concord's intentional `501` responses on `/restart`, `/upgrade`, and `/ui`).
+- **Safe Config Synthesis & `concord -t` Validation**: Merges upstream profiles with network/port, DNS, TUN, Sniffer, prepend/append custom rules, and MITM overrides without mutating the source subscription. Automatically runs `concord -t` before every apply, rolling back cleanly on validation errors and surfacing structured warnings in the UI.
+- **FlClash-Inspired Web UI**: Responsive collapsible sidebar, frosted top status bar, Light/Dark/System themes, and Chinese/English i18n across 9 views: Dashboard, Proxies, Profiles, Overrides, MITM, Connections, Rules (including live `PATCH /rules/disable` toggles & hit counters), Logs, and Settings (backup/restore).
+- **Secure Authentication & Isolated Core Secret**: Supports `CONCORD_WEB_SECRET` (or auto-generates a strong random secret on first boot at `/data/state/web_secret`), HttpOnly HMAC session cookies + Bearer tokens, and proxies `/api/clash/*` (HTTP + WebSocket) while injecting an internal core secret so core credentials never reach the browser.
+- **Automated Multi-Arch Builds**: GitHub Actions builds and publishes `linux/amd64` and `linux/arm64` images to both Docker Hub and GHCR, with a daily upstream release check.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser["Browser / Mobile Web UI"] -->|HTTP & WS :8080<br/>Cookie / Bearer Auth| Control["Go Control Plane<br/>concord-webui"]
+    LAN["LAN Clients / Gateway Traffic"] -->|HTTP/SOCKS5 :7890<br/>or TUN + DNS :53| Core["Concord Rust Core<br/>concord run"]
+
+    subgraph Container["All-in-One Concord Container (debian:trixie-slim)"]
+        Control -->|embedded SPA| UI["React FlClash UI"]
+        Control -->|"/api/clash/* Reverse Proxy<br/>Injects Internal Secret"| Core
+        Control -->|"concord -t Precheck<br/>SIGHUP Hot Reload"| Core
+        Control <--> State[("/data/state/<br/>profiles / overrides / mitm")]
+        Core <--> Home[("/data/concord/<br/>config.yaml / geodata / mitm")]
+    end
+```
+
+---
+
+## Quick Start
+
+### Docker Compose (Recommended)
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/LastNever/Concord-docker/main/docker-compose.yml
+# Edit CONCORD_WEB_SECRET in docker-compose.yml
+docker compose up -d
+```
+
+Open `http://<HOST-IP>:8080` in your browser. On first boot without any profile, Concord starts immediately with a safe built-in default profile so you can configure everything from the Web UI.
+
+### Docker CLI
+
+```bash
+docker run -d \
+  --name concord \
+  --restart unless-stopped \
+  -p 8080:8080 \
+  -p 7890:7890/tcp \
+  -p 7890:7890/udp \
+  -e TZ=UTC \
+  -e CONCORD_WEB_SECRET=change-me-strong-secret \
+  -v $(pwd)/data:/data \
+  lastnever/concord:latest
+```
+
+> **Container Registries:**
+> - Docker Hub: `lastnever/concord:latest`
+> - GHCR: `ghcr.io/lastnever/concord:latest`
+
+---
+
+## Environment Variables, Ports & Persistence
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `CONCORD_WEB_PORT` | `8080` | Web UI & control plane HTTP port |
+| `CONCORD_WEB_SECRET` | *(auto-generated)* | Web UI password; if omitted, generated once, saved to `/data/state/web_secret`, and printed in container logs |
+| `CONCORD_NO_AUTH` | `false` | Set `true` to disable Web UI login (**trusted isolated LAN only**) |
+| `CONCORD_DATA_DIR` | `/data` | Persistent root directory (`/data/concord` for core home, `/data/state` for control plane metadata) |
+| `CONCORD_CORE_ADDR` | `127.0.0.1:9090` | Internal Concord Clash controller address (proxied by Go control plane) |
+| `TZ` | `Asia/Shanghai` | Container timezone |
+
+| Port | Protocol | Purpose |
+| --- | --- | --- |
+| `8080` | TCP | Web UI & Control Plane API (`/healthz` for health checks) |
+| `7890` | TCP / UDP | Concord Mixed HTTP + SOCKS5 proxy listener |
+| `53` | UDP / TCP | Optional DNS listener in Transparent Gateway mode |
+
+---
+
+## Scenario 1: LAN Shared HTTP / SOCKS5 Proxy
+
+Ideal for NAS devices, homelabs, or Linux servers where LAN clients explicitly configure an HTTP/SOCKS5 proxy without modifying router routes.
+
+### 1. Deploy
+
+See [`examples/docker-compose.lan-proxy.yml`](examples/docker-compose.lan-proxy.yml):
+
+```yaml
+services:
+  concord:
+    image: lastnever/concord:latest
+    container_name: concord-lan-proxy
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+      - "7890:7890/tcp"
+      - "7890:7890/udp"
+    environment:
+      CONCORD_WEB_SECRET: change-me-strong-secret
+    volumes:
+      - ./data:/data
+```
+
+> **SOCKS5 UDP Note**: Concord allocates a dedicated ephemeral UDP relay socket per `UDP ASSOCIATE` session. For heavy SOCKS5 UDP workloads, prefer `network_mode: host`.
+
+### 2. Enable One-Click Preset
+
+Log in at `http://<HOST-IP>:8080`, import your subscription in **Profiles**, then click **LAN Shared Proxy** on **Dashboard** or **Overrides** (`allow-lan: true`, `bind-address: "*"`, `mixed-port: 7890`, TUN off).
+
+### 3. Client Setup (assuming host IP `192.168.1.10`)
+
+- **Windows / macOS / iOS / Android**: Set manual HTTP/HTTPS/SOCKS5 proxy to `192.168.1.10`, port `7890`.
+- **Linux / Shell**: `export http_proxy=http://192.168.1.10:7890 https_proxy=http://192.168.1.10:7890 all_proxy=socks5://192.168.1.10:7890`
+- **Docker Containers**: Pass `HTTP_PROXY=http://192.168.1.10:7890`, `HTTPS_PROXY=http://192.168.1.10:7890`, and `NO_PROXY=localhost,127.0.0.1,192.168.0.0/16`.
+- **Security**: Never expose port `7890` directly to the public internet. Configure `authentication` (`user:pass`) or `lan-allowed-ips` under **Overrides → Network & Ports** when sharing across untrusted networks.
+
+---
+
+## Scenario 2: Transparent Side-Router Gateway (macvlan + TUN)
+
+Ideal for transparent routing of smart TVs, game consoles, phones, and IoT devices using Concord's native Rust TUN stack.
+
+### 1. Create a macvlan Network
+
+Adjust `eth0`, subnet, and router gateway to match your LAN:
+
+```bash
+sudo ip link set eth0 promisc on
+
+docker network create -d macvlan \
+  --subnet=192.168.1.0/24 \
+  --gateway=192.168.1.1 \
+  -o parent=eth0 \
+  concord_lan
+```
+
+### 2. Deploy the Gateway Container
+
+See [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml):
+
+```yaml
+services:
+  concord:
+    image: lastnever/concord:latest
+    container_name: concord-gateway
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+      - NET_BIND_SERVICE
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    sysctls:
+      net.ipv4.ip_forward: 1
+      net.ipv4.conf.all.forwarding: 1
+      net.ipv4.conf.all.rp_filter: 0
+      net.ipv4.conf.default.rp_filter: 0
+    environment:
+      CONCORD_WEB_SECRET: change-me-strong-secret
+    volumes:
+      - ./data:/data
+    networks:
+      concord_lan:
+        ipv4_address: 192.168.1.2
+
+networks:
+  concord_lan:
+    external: true
+```
+
+### 3. Apply the Transparent Gateway Preset
+
+1. Open `http://192.168.1.2:8080` from another device on your LAN and import a profile.
+2. Click **Transparent Gateway** in **Dashboard** or **Overrides**. This automatically configures:
+   - Built-in Rust TUN (`concord0`, `auto-route`, `auto-detect-interface`, `strict-route`, `dns-hijack: ["any:53", "tcp://any:53"]`)
+   - Anti-loop `route-exclude-address` for RFC1918 private subnets
+   - DNS listener on `0.0.0.0:53` with `fake-ip` and built-in `fake-ip-filter`
+   - Protocol Sniffer (HTTP / TLS / QUIC)
+3. Point individual client devices' **Gateway** and **DNS** to `192.168.1.2`, or configure your main router's DHCP server to hand out `192.168.1.2` as Gateway & DNS (keeping `192.168.1.2` outside the DHCP pool).
+
+### 4. Troubleshooting
+
+- **Host cannot reach `192.168.1.2:8080`**: Standard Linux macvlan host isolation; access the UI from another LAN device or add a host macvlan shim interface.
+- **No external connectivity**: Verify `/dev/net/tun` exists on the host, `NET_ADMIN` + `ip_forward=1` are active, and inspect **Logs → Core Process Output**.
+- **LAN traffic broken**: Ensure your LAN CIDR is listed under **Overrides → TUN → `route-exclude-address`** and `rp_filter=0` is applied.
+
+---
+
+## GitHub Actions CI/CD & Docker Hub Secrets
+
+- **GHCR** (`ghcr.io/lastnever/concord`) publishes automatically using `GITHUB_TOKEN`.
+- **Docker Hub** (`<DOCKERHUB_USERNAME>/concord`) activates automatically when both Repository Secrets are configured under **Settings → Secrets and variables → Actions**:
+  - `DOCKERHUB_USERNAME`: Your Docker Hub username
+  - `DOCKERHUB_TOKEN`: Docker Hub Access Token (Read & Write)
+
+---
+
+## Local Development & Building
+
+```bash
+# Backend tests
+cd backend && go test -v -race ./...
+
+# Frontend typecheck & build
+cd web && pnpm install && pnpm run build
+
+# Build Docker image locally
+docker build -t concord:dev .
+```
+
+---
+
+## Acknowledgements & License
+
+- Core engine: [concord-net/concord](https://github.com/concord-net/concord)
+- UI inspiration: [concord-net/FlClash](https://github.com/concord-net/FlClash)
+
+Licensed under **[GNU General Public License v3.0 (GPL-3.0)](LICENSE)**.

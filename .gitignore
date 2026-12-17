@@ -1,0 +1,16 @@
+# Frontend
+web/node_modules/
+web/dist/
+
+# Backend embedded build artifacts (keep placeholder index.html)
+backend/internal/webui/dist/*
+!backend/internal/webui/dist/index.html
+backend/concord-webui
+backend/concord-webui.exe
+
+# Local runtime test data
+data/
+.env
+*.log
+.DS_Store
+Thumbs.db

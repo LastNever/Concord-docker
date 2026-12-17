@@ -1,0 +1,45 @@
+# Example: Transparent Side-Router Gateway (macvlan + Built-in Rust TUN + DNS 53)
+#
+# Prerequisites:
+#   1. Enable promiscuous mode on your host NIC if needed:
+#        sudo ip link set eth0 promisc on
+#   2. Create a macvlan network matching your LAN subnet (adjust eth0 / subnet / gateway):
+#        docker network create -d macvlan \
+#          --subnet=192.168.1.0/24 \
+#          --gateway=192.168.1.1 \
+#          -o parent=eth0 concord_lan
+#   3. Pick an unused static IP for Concord (e.g. 192.168.1.2 below), start this stack,
+#      open http://192.168.1.2:8080 -> Overrides -> Click "Transparent Gateway".
+#   4. Point client devices (or router DHCP Gateway & DNS) to 192.168.1.2.
+
+services:
+  concord:
+    image: lastnever/concord:latest
+    # image: ghcr.io/lastnever/concord:latest
+    container_name: concord-gateway
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+      - NET_BIND_SERVICE
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    sysctls:
+      net.ipv4.ip_forward: 1
+      net.ipv4.conf.all.forwarding: 1
+      net.ipv4.conf.all.rp_filter: 0
+      net.ipv4.conf.default.rp_filter: 0
+      # Uncomment if using IPv6 transparent routing:
+      # net.ipv6.conf.all.forwarding: 1
+    environment:
+      TZ: Asia/Shanghai
+      CONCORD_WEB_SECRET: change-me-strong-secret
+      CONCORD_WEB_PORT: "8080"
+    volumes:
+      - ./data:/data
+    networks:
+      concord_lan:
+        ipv4_address: 192.168.1.2   # Static gateway IP on your LAN
+
+networks:
+  concord_lan:
+    external: true

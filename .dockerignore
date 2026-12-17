@@ -1,0 +1,13 @@
+.git
+.github
+docs
+examples
+README*.md
+docker-compose*.yml
+web/node_modules
+web/dist
+backend/internal/webui/dist/*
+!backend/internal/webui/dist/index.html
+*.log
+.DS_Store
+Thumbs.db

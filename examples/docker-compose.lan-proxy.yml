@@ -1,0 +1,28 @@
+# Example: LAN Shared HTTP / SOCKS5 Proxy
+#
+# Use this when you want NAS / Linux / homelab devices on your LAN to connect to
+# http://<HOST-IP>:7890 or socks5://<HOST-IP>:7890 without changing router gateway settings.
+# After starting, open http://<HOST-IP>:8080 -> Overrides -> Click "LAN Shared Proxy".
+
+services:
+  concord:
+    image: lastnever/concord:latest
+    # image: ghcr.io/lastnever/concord:latest
+    container_name: concord-lan-proxy
+    restart: unless-stopped
+    ports:
+      - "8080:8080"       # Web UI (bind 127.0.0.1:8080:8080 if behind reverse proxy)
+      - "7890:7890/tcp"   # Mixed HTTP / SOCKS5 proxy
+      - "7890:7890/udp"   # SOCKS5 UDP relay (note: Concord uses ephemeral UDP ports for UDP ASSOCIATE;
+                          # for heavy SOCKS5 UDP usage, consider network_mode: host)
+    environment:
+      TZ: Asia/Shanghai
+      CONCORD_WEB_SECRET: change-me-strong-secret
+      CONCORD_WEB_PORT: "8080"
+    volumes:
+      - ./data:/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
