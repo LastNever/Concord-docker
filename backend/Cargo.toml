@@ -1,6 +1,6 @@
 [package]
 name = "concord-webui"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Rust single-binary control plane and embedded Web UI for Concord"

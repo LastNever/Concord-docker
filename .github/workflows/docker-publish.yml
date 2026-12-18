@@ -25,7 +25,7 @@ permissions:
 
 jobs:
   resolve-version:
-    name: Resolve Upstream Concord Version
+    name: Resolve App & Upstream Concord Versions
     runs-on: ubuntu-latest
     outputs:
       concord_version: ${{ steps.resolve.outputs.concord_version }}
@@ -34,32 +34,39 @@ jobs:
       release_tag: ${{ steps.resolve.outputs.release_tag }}
       should_build: ${{ steps.check.outputs.should_build }}
     steps:
-      - name: Resolve concord-net/concord version
+      - uses: actions/checkout@v4
+
+      - name: Resolve concord-client & upstream Concord versions
         id: resolve
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_VER: ${{ inputs.concord_version }}
         run: |
           if [ -n "${INPUT_VER}" ] && [ "${INPUT_VER}" != "latest" ]; then
-            RAW_TAG="${INPUT_VER}"
+            RAW_CORE_TAG="${INPUT_VER}"
           else
-            RAW_TAG="$(curl -fsSL -H "User-Agent: concord-client-CI" \
+            RAW_CORE_TAG="$(curl -fsSL -H "User-Agent: concord-client-CI" \
               -H "Authorization: Bearer ${GH_TOKEN}" \
               https://api.github.com/repos/concord-net/concord/releases/latest | jq -r '.tag_name')"
           fi
           # Docker tags do not allow '+' (e.g. v0.1.0+3 -> v0.1.0-3)
-          DOCKER_TAG="$(printf '%s' "${RAW_TAG}" | tr '+' '-')"
-          APP_VER="${DOCKER_TAG}"
-          RELEASE_TAG="${DOCKER_TAG}"
+          CORE_DOCKER_TAG="$(printf '%s' "${RAW_CORE_TAG}" | tr '+' '-')"
+
+          # Independent concord-client version: git tag (v*) takes precedence, else root VERSION file
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             APP_VER="${GITHUB_REF#refs/tags/}"
-            RELEASE_TAG="${APP_VER}"
+          else
+            RAW_APP_VER="$(tr -d ' \r\n' < VERSION)"
+            test -n "${RAW_APP_VER}"
+            APP_VER="v${RAW_APP_VER#v}"
           fi
-          echo "concord_version=${RAW_TAG}" >> "$GITHUB_OUTPUT"
-          echo "concord_tag=${DOCKER_TAG}" >> "$GITHUB_OUTPUT"
+          RELEASE_TAG="${APP_VER}"
+
+          echo "concord_version=${RAW_CORE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "concord_tag=${CORE_DOCKER_TAG}" >> "$GITHUB_OUTPUT"
           echo "app_version=${APP_VER}" >> "$GITHUB_OUTPUT"
           echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
-          echo "Resolved Concord release: ${RAW_TAG} (Docker/Release tag: ${RELEASE_TAG})"
+          echo "Resolved concord-client=${APP_VER} (Release tag: ${RELEASE_TAG}), upstream Concord=${RAW_CORE_TAG} (core tag: core-${CORE_DOCKER_TAG})"
 
       - name: Check whether build is needed
         id: check
@@ -70,12 +77,12 @@ jobs:
             echo "should_build=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # On scheduled runs, only build when upstream released a Concord tag not yet on GHCR.
-          if docker manifest inspect "ghcr.io/lastnever/concord-client:${CONCORD_TAG}" >/dev/null 2>&1; then
-            echo "GHCR already has tag ${CONCORD_TAG}; skipping scheduled rebuild."
+          # On scheduled runs, only rebuild when upstream released a Concord core not yet tracked on GHCR.
+          if docker manifest inspect "ghcr.io/lastnever/concord-client:core-${CONCORD_TAG}" >/dev/null 2>&1; then
+            echo "GHCR already has core-${CONCORD_TAG}; skipping scheduled rebuild."
             echo "should_build=false" >> "$GITHUB_OUTPUT"
           else
-            echo "New upstream Concord tag ${CONCORD_TAG} detected; triggering build."
+            echo "New upstream Concord core ${CONCORD_TAG} detected; triggering rebuild."
             echo "should_build=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -124,30 +131,24 @@ jobs:
       - name: Compute image tags
         id: meta
         env:
+          APP_VER: ${{ needs.resolve-version.outputs.app_version }}
           CONCORD_TAG: ${{ needs.resolve-version.outputs.concord_tag }}
           DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
           DH_ENABLED: ${{ steps.dockerhub.outputs.enabled }}
         run: |
-          CONCORD_TAG_NO_V="${CONCORD_TAG#v}"
+          APP_VER_NO_V="${APP_VER#v}"
           SHORT_SHA="${GITHUB_SHA::7}"
-          EXTRA_TAG=""
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            EXTRA_TAG="${GITHUB_REF#refs/tags/}"
-          fi
 
           TAGS=()
           add_repo_tags() {
             local repo="$1"
             TAGS+=("${repo}:latest")
-            TAGS+=("${repo}:${CONCORD_TAG}")
-            if [ "${CONCORD_TAG_NO_V}" != "${CONCORD_TAG}" ]; then
-              TAGS+=("${repo}:${CONCORD_TAG_NO_V}")
+            TAGS+=("${repo}:${APP_VER}")
+            if [ "${APP_VER_NO_V}" != "${APP_VER}" ]; then
+              TAGS+=("${repo}:${APP_VER_NO_V}")
             fi
             TAGS+=("${repo}:sha-${SHORT_SHA}")
-            if [ -n "${EXTRA_TAG}" ]; then
-              TAGS+=("${repo}:${EXTRA_TAG}")
-              TAGS+=("${repo}:${EXTRA_TAG#v}")
-            fi
+            TAGS+=("${repo}:core-${CONCORD_TAG}")
           }
 
           add_repo_tags "ghcr.io/lastnever/concord-client"
@@ -318,7 +319,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ needs.resolve-version.outputs.release_tag }}
           CONCORD_VERSION: ${{ needs.resolve-version.outputs.concord_version }}
-          CONCORD_TAG: ${{ needs.resolve-version.outputs.concord_tag }}
         run: |
           set -euxo pipefail
           cd release-assets
@@ -328,10 +328,10 @@ jobs:
           NOTES="$(cat <<EOF
           ## concord-client ${RELEASE_TAG}
 
-          - **Concord Core**: \`${CONCORD_VERSION}\` (SHA256 verified from \`concord-net/concord\`)
-          - **Control Plane**: Rust single-binary \`concord-webui\` with embedded Web UI
+          - **concord-client**: \`${RELEASE_TAG}\` (Rust single-binary \`concord-webui\` with embedded Web UI)
+          - **Bundled Concord Core**: \`${CONCORD_VERSION}\` (SHA256 verified from \`concord-net/concord\`)
           - **Geodata**: Pre-bundled \`GeoSite.dat\`, \`Country.mmdb\`, and \`ASN.mmdb\`
-          - **Docker Images**: \`lastnever/concord-client:${CONCORD_TAG}\` / \`ghcr.io/lastnever/concord-client:${CONCORD_TAG}\` (\`linux/amd64\`, \`linux/arm64\`)
+          - **Docker Images**: \`lastnever/concord-client:${RELEASE_TAG}\` / \`lastnever/concord-client:latest\` & \`ghcr.io/lastnever/concord-client:${RELEASE_TAG}\` / \`ghcr.io/lastnever/concord-client:latest\` (\`linux/amd64\`, \`linux/arm64\`)
 
           ### Linux Native One-Line Install
           \`\`\`bash

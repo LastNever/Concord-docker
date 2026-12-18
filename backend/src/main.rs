@@ -11,7 +11,7 @@ use tracing::{error, info, warn};
 
 const APP_VERSION: &str = match option_env!("APP_VERSION") {
     Some(v) if !v.is_empty() => v,
-    _ => "dev",
+    _ => concat!("v", env!("CARGO_PKG_VERSION")),
 };
 
 #[tokio::main]

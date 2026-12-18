@@ -106,7 +106,8 @@ LABEL org.opencontainers.image.title="concord-client" \
       org.opencontainers.image.description="Headless Docker & Web UI client for Concord — built for Linux servers, NAS, and soft routers" \
       org.opencontainers.image.source="https://github.com/LastNever/concord-client" \
       org.opencontainers.image.licenses="GPL-3.0-or-later" \
-      org.opencontainers.image.version="${APP_VERSION}"
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.concord.core.version="${CONCORD_VERSION}"
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
