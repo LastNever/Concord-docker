@@ -155,7 +155,9 @@ func applyDNSOverride(root map[string]any, d store.DNSOverride) {
 		dns["fake-ip-range"] = strings.TrimSpace(d.FakeIPRange)
 	}
 	if items := cleanStrings(d.FakeIPFilter); len(items) > 0 {
-		dns["fake-ip-filter"] = items
+		// Union-merge with any fake-ip-filter entries already defined by the profile
+		// so subscription-specific exclusions (e.g. private/NAS/Tailscale domains) are preserved.
+		dns["fake-ip-filter"] = mergeUniqueStrings(dns["fake-ip-filter"], items)
 	}
 	if items := cleanStrings(d.DefaultNameserver); len(items) > 0 {
 		dns["default-nameserver"] = items
@@ -220,8 +222,42 @@ func applyTUNOverride(root map[string]any, t store.TUNOverride) {
 		tun["dns-hijack"] = items
 	}
 	if items := cleanStrings(t.RouteExcludeAddress); len(items) > 0 {
-		tun["route-exclude-address"] = items
+		// Union-merge with any route-exclude-address entries already defined by the profile
+		// so subscription-specific LAN/VPN exclusions are preserved alongside gateway defaults.
+		tun["route-exclude-address"] = mergeUniqueStrings(tun["route-exclude-address"], items)
 	}
+}
+
+func mergeUniqueStrings(existingRaw any, extra []string) []string {
+	seen := make(map[string]struct{})
+	var out []string
+	add := func(s string) {
+		trimmed := strings.TrimSpace(s)
+		if trimmed == "" {
+			return
+		}
+		if _, dup := seen[trimmed]; dup {
+			return
+		}
+		seen[trimmed] = struct{}{}
+		out = append(out, trimmed)
+	}
+	switch v := existingRaw.(type) {
+	case []any:
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				add(s)
+			}
+		}
+	case []string:
+		for _, s := range v {
+			add(s)
+		}
+	}
+	for _, s := range extra {
+		add(s)
+	}
+	return out
 }
 
 func applySnifferOverride(root map[string]any, s store.SnifferOverride) {
@@ -475,6 +511,9 @@ func PresetOverrides(name string, current store.Overrides) (store.Overrides, boo
 		ov.DNS.FakeIPFilter = []string{
 			"*.lan",
 			"*.local",
+			"geosite:private",
+			"geosite:cn",
+			"geosite:connectivity-check",
 			"localhost.ptlogin2.qq.com",
 			"+.msftconnecttest.com",
 			"+.msftncsi.com",

@@ -307,3 +307,88 @@ rules:
 		}
 	}
 }
+
+func TestGatewayPresetUnionMergesFakeIPFilterAndRouteExclude(t *testing.T) {
+	baseYAML := `mixed-port: 7890
+dns:
+  enable: true
+  fake-ip-filter:
+    - nas.example.com
+    - +.ts.net
+    - "*.lan"
+tun:
+  enable: true
+  route-exclude-address:
+    - 198.51.100.0/24
+    - 10.0.0.0/8
+rules:
+  - MATCH,DIRECT
+`
+	ov, ok := PresetOverrides("gateway", store.DefaultOverrides())
+	if !ok {
+		t.Fatal("gateway preset missing")
+	}
+
+	out, err := Synthesize(SynthesizeOptions{
+		BaseYAML:           baseYAML,
+		Overrides:          ov,
+		Mitm:               store.DefaultMitmConfig(),
+		ExternalController: "127.0.0.1:9090",
+		InternalSecret:     "sec",
+	})
+	if err != nil {
+		t.Fatalf("Synthesize failed: %v", err)
+	}
+
+	var parsed map[string]any
+	if err := yaml.Unmarshal(out, &parsed); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	dns := parsed["dns"].(map[string]any)
+	fif := toStrSlice(dns["fake-ip-filter"])
+	for _, want := range []string{"nas.example.com", "+.ts.net", "*.lan", "geosite:private", "geosite:cn", "geosite:connectivity-check"} {
+		if !containsStr(fif, want) {
+			t.Fatalf("fake-ip-filter missing %q (got %v)", want, fif)
+		}
+	}
+	if countStr(fif, "*.lan") != 1 {
+		t.Fatalf("expected *.lan deduplicated once, got %v", fif)
+	}
+
+	tun := parsed["tun"].(map[string]any)
+	excl := toStrSlice(tun["route-exclude-address"])
+	for _, want := range []string{"198.51.100.0/24", "10.0.0.0/8", "100.64.0.0/10", "fc00::/7"} {
+		if !containsStr(excl, want) {
+			t.Fatalf("route-exclude-address missing %q (got %v)", want, excl)
+		}
+	}
+	if countStr(excl, "10.0.0.0/8") != 1 {
+		t.Fatalf("expected 10.0.0.0/8 deduplicated once, got %v", excl)
+	}
+}
+
+func toStrSlice(v any) []string {
+	raw, _ := v.([]any)
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		if s, ok := item.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func containsStr(list []string, target string) bool {
+	return countStr(list, target) > 0
+}
+
+func countStr(list []string, target string) int {
+	n := 0
+	for _, s := range list {
+		if s == target {
+			n++
+		}
+	}
+	return n
+}
