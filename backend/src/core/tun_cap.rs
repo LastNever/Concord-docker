@@ -3,14 +3,14 @@ use std::path::Path;
 
 const CAP_NET_ADMIN_BIT: u32 = 12;
 
-/// Checks whether the current container/process environment has both `/dev/net/tun`
-/// access and Linux `CAP_NET_ADMIN`, required for Concord's built-in TUN transparent gateway.
+/// Checks whether the current Linux runtime (Docker container or native host) has both
+/// `/dev/net/tun` access and `CAP_NET_ADMIN`, required for Concord's built-in TUN transparent gateway.
 pub fn detect_tun_capability() -> (bool, String) {
     if cfg!(not(target_os = "linux")) {
         return (
             false,
             format!(
-                "TUN transparent gateway requires a Linux container (current: {})",
+                "TUN transparent gateway requires Linux (current: {})",
                 std::env::consts::OS
             ),
         );
@@ -46,7 +46,7 @@ fn check_tun_device(tun_dev_path: &Path) -> Result<(), String> {
         return Err(format!("{} device", tun_dev_path.display()));
     }
     // Opening /dev/net/tun read-write without TUNSETIFF creates no interface
-    // and verifies device cgroup access inside Docker.
+    // and verifies device access (including container device cgroups).
     OpenOptions::new()
         .read(true)
         .write(true)
@@ -113,5 +113,14 @@ mod tests {
 
         let (ok, reason) = check_tun_capability(&dir.path().join("missing_tun"), &status_nocap);
         assert!(!ok && reason.contains("missing_tun") && reason.contains("NET_ADMIN"));
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn test_detect_tun_capability_non_linux_message() {
+        let (ok, reason) = detect_tun_capability();
+        assert!(!ok);
+        assert!(reason.contains("requires Linux"), "unexpected reason: {reason}");
+        assert!(!reason.contains("container"), "should not assume container: {reason}");
     }
 }

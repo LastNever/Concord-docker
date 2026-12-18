@@ -1,20 +1,20 @@
-# Example: Transparent Gateway on Dedicated Soft Router / Side-Router Host (network_mode: host)
+# Example: Transparent Gateway on Dedicated Soft Router / Side-Router Mini-PC / Standalone Linux VM (network_mode: host)
 #
-# Use this when the Linux host itself is ALREADY your LAN gateway or a dedicated side-router
-# mini-PC / soft router (no macvlan virtual IP and no concord-proxy needed).
+# Use this when the machine already has its own dedicated LAN IP (e.g. a dedicated soft router,
+# side-router mini-PC, or standalone Linux VM) — no macvlan virtual IP and no concord-proxy needed.
 #
 # Prerequisites on the host BEFORE starting:
 # 1. Enable IPv4 forwarding on the host (`sysctls:` cannot be set inside host-network containers):
 #      sudo sysctl -w net.ipv4.ip_forward=1
 #      echo "net.ipv4.ip_forward = 1" | sudo tee /etc/sysctl.d/99-concord-forward.conf
-# 2. Free host UDP/TCP port 53 if using Transparent Gateway DNS (:53):
+# 2. Ensure host UDP/TCP port 53 is free for Transparent Gateway DNS (`0.0.0.0:53`):
 #      Check with `sudo ss -tulnp | grep ':53 '` (e.g. disable systemd-resolved stub listener
-#      by setting `DNSStubListener=no` in /etc/systemd/resolved.conf).
-# 3. For multi-purpose NAS hosts running public services / Tailscale / DERP, prefer
-#    `examples/docker-compose.gateway.yml` (macvlan isolated network namespace) instead.
+#      by setting `DNSStubListener=no` in /etc/systemd/resolved.conf and restarting systemd-resolved).
+# 3. For shared NAS or multi-purpose Linux hosts running other services (Tailscale / reverse proxy /
+#    media servers), use `examples/docker-compose.gateway.yml` (macvlan isolated virtual IP) instead.
 #
 # After starting (`docker compose -f examples/docker-compose.gateway-host.yml up -d`),
-# open http://<ROUTER-IP>:8080, import a profile, and click "Transparent Gateway".
+# open http://<HOST-IP>:8080, import a profile, and click "Transparent Gateway".
 
 services:
   concord:
