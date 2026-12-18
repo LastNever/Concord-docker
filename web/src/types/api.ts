@@ -97,6 +97,7 @@ export interface DNSOverride {
   fallback?: string[];
   useHosts?: boolean;
   respectRules?: boolean;
+  appendSystem?: boolean;
 }
 
 export interface TUNOverride {

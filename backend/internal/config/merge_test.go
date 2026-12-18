@@ -249,3 +249,61 @@ func TestTUNOverrideExplicitEnableWritesAutoRedirect(t *testing.T) {
 		t.Fatalf("explicit enable should write tun settings incl. auto-redirect: %#v", tun)
 	}
 }
+
+func TestGatewayPresetDisablesAppendSystemAndExcludesAllPrivateCIDRs(t *testing.T) {
+	baseYAML := `mixed-port: 7890
+dns:
+  enable: true
+  append-system: true
+rules:
+  - MATCH,DIRECT
+`
+	ov, ok := PresetOverrides("gateway", store.DefaultOverrides())
+	if !ok {
+		t.Fatal("gateway preset missing")
+	}
+
+	out, err := Synthesize(SynthesizeOptions{
+		BaseYAML:           baseYAML,
+		Overrides:          ov,
+		Mitm:               store.DefaultMitmConfig(),
+		ExternalController: "127.0.0.1:9090",
+		InternalSecret:     "sec",
+	})
+	if err != nil {
+		t.Fatalf("Synthesize failed: %v", err)
+	}
+
+	var parsed map[string]any
+	if err := yaml.Unmarshal(out, &parsed); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	dns, ok := parsed["dns"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected dns map, got %T", parsed["dns"])
+	}
+	if appendSys, ok := dns["append-system"].(bool); !ok || appendSys {
+		t.Fatalf("expected dns.append-system=false to prevent Docker DNS fake-ip loop, got %#v", dns["append-system"])
+	}
+
+	tun, ok := parsed["tun"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected tun map, got %T", parsed["tun"])
+	}
+	rawExclude, ok := tun["route-exclude-address"].([]any)
+	if !ok {
+		t.Fatalf("expected route-exclude-address slice, got %T", tun["route-exclude-address"])
+	}
+	gotSet := make(map[string]bool, len(rawExclude))
+	for _, item := range rawExclude {
+		if s, ok := item.(string); ok {
+			gotSet[s] = true
+		}
+	}
+	for _, want := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10", "fc00::/7", "fe80::/10"} {
+		if !gotSet[want] {
+			t.Fatalf("gateway route-exclude-address missing %s (got %v)", want, rawExclude)
+		}
+	}
+}

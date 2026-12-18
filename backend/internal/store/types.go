@@ -65,6 +65,7 @@ type DNSOverride struct {
 	Fallback          []string `json:"fallback,omitempty"`
 	UseHosts          *bool    `json:"useHosts,omitempty"`
 	RespectRules      *bool    `json:"respectRules,omitempty"`
+	AppendSystem      *bool    `json:"appendSystem,omitempty"`
 }
 
 // TUNOverride controls Concord's built-in Rust TUN stack.

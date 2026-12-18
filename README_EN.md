@@ -213,7 +213,7 @@ docker network create -d macvlan \
 
 ### 2. Deploy the Gateway Container
 
-See [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml) (includes an optional dual-network management bridge comment if you also want to reach the Web UI from the host IP or a reverse proxy despite Linux macvlan host isolation):
+See [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml) (includes an optional dual-network management bridge comment so the host or a local reverse proxy like Lucky/Nginx can directly reach the secondary bridge IP, e.g. `172.16.86.2:8080`, bypassing Linux macvlan host isolation; note that Docker does not publish `ports:` onto the secondary bridge when macvlan is the primary/default-route network):
 
 ```yaml
 services:
@@ -223,6 +223,7 @@ services:
     restart: unless-stopped
     cap_add:
       - NET_ADMIN
+      - NET_RAW
       - NET_BIND_SERVICE
     devices:
       - /dev/net/tun:/dev/net/tun
@@ -231,6 +232,8 @@ services:
       net.ipv4.conf.all.forwarding: 1
       net.ipv4.conf.all.rp_filter: 0
       net.ipv4.conf.default.rp_filter: 0
+      net.ipv4.conf.all.send_redirects: 0
+      net.ipv4.conf.default.send_redirects: 0
     environment:
       CONCORD_WEB_SECRET: change-me-strong-secret
     volumes:
@@ -249,8 +252,8 @@ networks:
 1. Open `http://192.168.1.2:8080` from another device on your LAN and import a profile.
 2. Click **Transparent Gateway** in **Dashboard** or **Overrides**. This automatically configures:
    - Built-in Rust TUN (`concord0`, `auto-route`, `auto-detect-interface`, `strict-route`, `dns-hijack: ["any:53", "tcp://any:53"]`)
-   - Anti-loop `route-exclude-address` for RFC1918 private subnets
-   - DNS listener on `0.0.0.0:53` with `fake-ip` and built-in `fake-ip-filter`
+   - Anti-loop `route-exclude-address` for all private, CGNAT, and link-local subnets (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `100.64.0.0/10`, `fc00::/7`, `fe80::/10`)
+   - DNS listener on `0.0.0.0:53` with `fake-ip`, `append-system: false` (prevents Docker's `127.0.0.11` from looping back into Concord's own fake-ip listener), and built-in `fake-ip-filter`
    - Protocol Sniffer (HTTP / TLS / QUIC)
 3. Point individual client devices' **Gateway** and **DNS** to `192.168.1.2`, or configure your main router's DHCP server to hand out `192.168.1.2` as Gateway & DNS (keeping `192.168.1.2` outside the DHCP pool).
 

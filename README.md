@@ -246,6 +246,7 @@ services:
     restart: unless-stopped
     cap_add:
       - NET_ADMIN
+      - NET_RAW
       - NET_BIND_SERVICE
     devices:
       - /dev/net/tun:/dev/net/tun
@@ -254,6 +255,8 @@ services:
       net.ipv4.conf.all.forwarding: 1
       net.ipv4.conf.all.rp_filter: 0
       net.ipv4.conf.default.rp_filter: 0
+      net.ipv4.conf.all.send_redirects: 0
+      net.ipv4.conf.default.send_redirects: 0
     environment:
       TZ: Asia/Shanghai
       CONCORD_WEB_SECRET: change-me-strong-secret
@@ -268,16 +271,19 @@ networks:
     external: true
 ```
 
-> **NAS 进阶技巧（双网卡：macvlan 透明网关 + bridge 管理端口）**：  
-> 由于 Linux `macvlan` 隔离机制，宿主机本身无法直接访问 `192.168.1.2:8080`。如果你在极空间 / 群晖 / Unraid 上希望**同时**拥有独立旁路由 IP，又能通过宿主机 IP（如 `http://<NAS-IP>:3030`）、Lucky 反向代理或 Tailscale 访问 Web UI，可在 `examples/docker-compose.gateway.yml` 中额外挂载一个本地 `bridge` 网络并映射 `3030:8080`（文件内已提供注释模板）。注意确保 `concord_lan` 作为容器的默认路由出口。
+> **NAS 进阶技巧（双网卡：macvlan 透明网关 + bridge 管理网卡）**：  
+> 由于 Linux `macvlan` 隔离机制，宿主机本身无法直接访问 `192.168.1.2:8080`，容器也无法直连宿主机 LAN IP。在 `examples/docker-compose.gateway.yml` 中额外挂载一张本地 `bridge` 网卡（确保 `macvlan` 网络名按字母序排在前面，成为容器默认路由 `eth0`）后：
+> - 局域网其他设备直接访问 `http://192.168.1.2:8080`；
+> - 宿主机及同机反代（如 Lucky / Nginx）可直接访问容器第二张 bridge 网卡 IP（如 `http://172.16.86.2:8080`），容器内访问宿主机上的 Sub-Store 等服务可走该 bridge 网关 IP（如 `172.16.86.1`）；
+> - 注意：当 `macvlan` 为默认路由网卡时，Docker **不会**在第二张 bridge 上发布 `ports:` 宿主机端口映射，如需经宿主机 IP 或 Tailscale 访问 Web UI，建议通过本机反向代理转发到该 bridge IP。
 
 ### 3. 在 Web UI 一键应用「旁路由透明网关」预设
 
 1. 在局域网其他设备浏览器打开 `http://192.168.1.2:8080` 并导入订阅。
 2. 进入 **仪表盘** 或 **覆写策略**，点击 **「旁路由透明网关」** 一键预设，系统会自动合成并校验以下关键配置：
    - **TUN**：`enable: true`、`device: concord0`、`auto-route: true`、`auto-detect-interface: true`、`strict-route: true`、`dns-hijack: ["any:53", "tcp://any:53"]`
-   - **防路由环路**：自动配置 `route-exclude-address` 排除私有网段（`192.168.0.0/16`、`10.0.0.0/8`、`172.16.0.0/12`、`169.254.0.0/16`）
-   - **DNS**：监听 `0.0.0.0:53`，开启 `enhanced-mode: fake-ip`（`198.18.0.1/16`）并内置常用 `fake-ip-filter`（局域网域名、Windows 连通性检测、NTP）
+   - **防路由环路**：自动配置 `route-exclude-address` 排除所有私网 / CGNAT / 链路本地网段（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`169.254.0.0/16`、`100.64.0.0/10`、`fc00::/7`、`fe80::/10`）
+   - **DNS**：监听 `0.0.0.0:53`，开启 `enhanced-mode: fake-ip`（`198.18.0.1/16`），自动关闭 `append-system`（避免容器 `/etc/resolv.conf` 的 `127.0.0.11` 环回命中 Fake-IP 导致直连超时），并内置常用 `fake-ip-filter`（局域网域名、Windows 连通性检测、NTP）
    - **Sniffer**：开启 HTTP / TLS / QUIC 域名嗅探以提升透明转发下的规则匹配准确度
 
 ### 4. 让客户端流量经过 Concord 网关

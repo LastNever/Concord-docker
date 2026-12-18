@@ -172,6 +172,9 @@ func applyDNSOverride(root map[string]any, d store.DNSOverride) {
 	if d.RespectRules != nil {
 		dns["respect-rules"] = *d.RespectRules
 	}
+	if d.AppendSystem != nil {
+		dns["append-system"] = *d.AppendSystem
+	}
 }
 
 func applyTUNOverride(root map[string]any, t store.TUNOverride) {
@@ -397,6 +400,7 @@ func PresetOverrides(name string, current store.Overrides) (store.Overrides, boo
 		tcpConcurrent := true
 		dnsIPv6 := false
 		useHosts := true
+		appendSystem := false
 
 		ov := current
 		ov.Network.Enable = true
@@ -416,6 +420,7 @@ func PresetOverrides(name string, current store.Overrides) (store.Overrides, boo
 		ov.DNS.EnhancedMode = "fake-ip"
 		ov.DNS.FakeIPRange = "198.18.0.1/16"
 		ov.DNS.UseHosts = &useHosts
+		ov.DNS.AppendSystem = &appendSystem
 		if len(ov.DNS.DefaultNameserver) == 0 {
 			ov.DNS.DefaultNameserver = []string{"223.5.5.5", "119.29.29.29"}
 		}
@@ -437,6 +442,7 @@ func PresetOverrides(name string, current store.Overrides) (store.Overrides, boo
 		tcpConcurrent := true
 		dnsIPv6 := false
 		useHosts := true
+		appendSystem := false
 		autoRoute := true
 		autoDetect := true
 		strictRoute := true
@@ -462,6 +468,10 @@ func PresetOverrides(name string, current store.Overrides) (store.Overrides, boo
 		ov.DNS.EnhancedMode = "fake-ip"
 		ov.DNS.FakeIPRange = "198.18.0.1/16"
 		ov.DNS.UseHosts = &useHosts
+		// Disable append-system in containers: /etc/resolv.conf (127.0.0.11) would
+		// otherwise loop back through TUN dns-hijack (any:53) and return fake-ip
+		// addresses to Concord itself, breaking all DIRECT domain connections.
+		ov.DNS.AppendSystem = &appendSystem
 		ov.DNS.FakeIPFilter = []string{
 			"*.lan",
 			"*.local",
@@ -488,10 +498,13 @@ func PresetOverrides(name string, current store.Overrides) (store.Overrides, boo
 		ov.TUN.CongestionController = "cubic"
 		ov.TUN.DNSHijack = []string{"any:53", "tcp://any:53"}
 		ov.TUN.RouteExcludeAddress = []string{
-			"192.168.0.0/16",
 			"10.0.0.0/8",
 			"172.16.0.0/12",
+			"192.168.0.0/16",
 			"169.254.0.0/16",
+			"100.64.0.0/10",
+			"fc00::/7",
+			"fe80::/10",
 		}
 
 		ov.Sniffer.Enable = true
