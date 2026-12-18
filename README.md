@@ -218,25 +218,9 @@ services:
 
 适合希望 **电视、游戏主机（PS5/Switch/Xbox）、手机、IoT 设备无需任何客户端配置** 即可实现透明分流与 DNS 防污染的场景。Concord 内置原生 Rust 用户态 TUN 协议栈，资源占用极低。
 
-### 1. 创建 macvlan 网络（赋予容器独立局域网静态 IP）
+### 1. 一键单文件启动（自动建 macvlan，无需前置命令）
 
-假设你的宿主机物理网卡为 `eth0`（可用 `ip a` 确认），局域网网段为 `192.168.1.0/24`，主路由网关为 `192.168.1.1`：
-
-```bash
-# 如宿主机网卡未开启混杂模式，请先开启
-sudo ip link set eth0 promisc on
-
-# 创建 macvlan 网络（请根据你的实际网卡与网段修改）
-docker network create -d macvlan \
-  --subnet=192.168.1.0/24 \
-  --gateway=192.168.1.1 \
-  -o parent=eth0 \
-  concord_lan
-```
-
-### 2. 启动旁路由网关容器
-
-完整模板见 [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml)（为 Concord 分配一个局域网未占用的静态 IP，如 `192.168.1.2`）：
+完整模板见 [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml)。无需手动执行 `docker network create`，只需修改下面标注的 **3 处局域网参数**（空闲静态 IP、宿主机物理网卡、局域网网段/主路由），直接执行 `docker compose up -d` 即可：
 
 ```yaml
 services:
@@ -260,38 +244,66 @@ services:
     environment:
       TZ: Asia/Shanghai
       CONCORD_WEB_SECRET: change-me-strong-secret
+      CONCORD_WEB_PORT: "${CONCORD_WEB_PORT:-8080}"
     volumes:
       - ./data:/data
     networks:
-      concord_lan:
-        ipv4_address: 192.168.1.2
+      a_concord_lan:
+        ipv4_address: 192.168.1.2     # (1) 填一个局域网空闲静态 IP
+      concord_mgmt: {}
+
+  # 可选：极轻量转发容器（~3MB 内存），让宿主机本身与 Tailscale 可直接通过
+  # http://<宿主机IP>:3030 访问 Web UI 及 :7890 代理，绕过 Linux macvlan 宿主机隔离
+  concord-proxy:
+    image: alpine/socat:latest
+    container_name: concord-proxy
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        socat TCP-LISTEN:7890,fork,reuseaddr TCP:concord:7890 &
+        socat UDP-LISTEN:7890,fork,reuseaddr UDP:concord:7890 &
+        exec socat TCP-LISTEN:${CONCORD_WEB_PORT:-8080},fork,reuseaddr TCP:concord:${CONCORD_WEB_PORT:-8080}
+    ports:
+      - "3030:${CONCORD_WEB_PORT:-8080}"   # 修改宿主机端口只改左侧 3030 即可
+      - "7890:7890/tcp"
+      - "7890:7890/udp"
+    depends_on:
+      - concord
+    networks:
+      - concord_mgmt
 
 networks:
-  concord_lan:
-    external: true
+  # 名称以 a_ 开头确保自动成为容器默认路由主网卡；若宿主机已建过同网卡 macvlan，改 external: true 复用即可
+  a_concord_lan:
+    driver: macvlan                   # 若网卡/虚拟机不支持混杂模式，可改为 ipvlan + ipvlan_mode: l2
+    driver_opts:
+      parent: eth0                    # (2) 宿主机物理网卡（可用 ip a 确认，极空间一般为 kvmbr0）
+    ipam:
+      config:
+        - subnet: 192.168.1.0/24      # (3) 局域网网段与主路由网关
+          gateway: 192.168.1.1
+  concord_mgmt:
+    driver: bridge
 ```
 
-> **NAS 进阶技巧（双网卡：macvlan 透明网关 + bridge 管理网卡）**：  
-> 由于 Linux `macvlan` 隔离机制，宿主机本身无法直接访问 `192.168.1.2:8080`，容器也无法直连宿主机 LAN IP。在 `examples/docker-compose.gateway.yml` 中额外挂载一张本地 `bridge` 网卡（确保 `macvlan` 网络名按字母序排在前面，成为容器默认路由 `eth0`）后：
-> - 局域网其他设备直接访问 `http://192.168.1.2:8080`；
-> - 宿主机及同机反代（如 Lucky / Nginx）可直接访问容器第二张 bridge 网卡 IP（如 `http://172.16.86.2:8080`），容器内访问宿主机上的 Sub-Store 等服务可走该 bridge 网关 IP（如 `172.16.86.1`）；
-> - 注意：当 `macvlan` 为默认路由网卡时，Docker **不会**在第二张 bridge 上发布 `ports:` 宿主机端口映射，如需经宿主机 IP 或 Tailscale 访问 Web UI，建议通过本机反向代理转发到该 bridge IP。
+> **修改端口提示**：如需更改宿主机暴露端口，**只改 `ports:` 左侧**（例如 `"9099:8080"`），容器内保持 `8080` 不动，`concord-proxy` 无需任何修改；若改动了 `CONCORD_WEB_PORT`（通过 `.env`）或 Web UI 里的 `mixed-port`（默认 `7890`），需确保 `concord-proxy` 转发目标端口同步一致。
 
-### 3. 在 Web UI 一键应用「旁路由透明网关」预设
+### 2. 在 Web UI 一键应用「旁路由透明网关」预设
 
-1. 在局域网其他设备浏览器打开 `http://192.168.1.2:8080` 并导入订阅。
+1. 在浏览器打开 `http://<宿主机IP>:3030`（或从局域网其他设备打开 `http://192.168.1.2:8080`）并导入订阅。
 2. 进入 **仪表盘** 或 **覆写策略**，点击 **「旁路由透明网关」** 一键预设，系统会自动合成并校验以下关键配置：
    - **TUN**：`enable: true`、`device: concord0`、`auto-route: true`、`auto-detect-interface: true`、`strict-route: true`、`dns-hijack: ["any:53", "tcp://any:53"]`
    - **防路由环路**：自动配置 `route-exclude-address` 排除所有私网 / CGNAT / 链路本地网段（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`169.254.0.0/16`、`100.64.0.0/10`、`fc00::/7`、`fe80::/10`）
    - **DNS**：监听 `0.0.0.0:53`，开启 `enhanced-mode: fake-ip`（`198.18.0.1/16`），自动关闭 `append-system`（避免容器 `/etc/resolv.conf` 的 `127.0.0.11` 环回命中 Fake-IP 导致直连超时），并内置常用 `fake-ip-filter`（局域网域名、Windows 连通性检测、NTP）
    - **Sniffer**：开启 HTTP / TLS / QUIC 域名嗅探以提升透明转发下的规则匹配准确度
 
-### 4. 让客户端流量经过 Concord 网关
+### 3. 让客户端流量经过 Concord 网关
 
 - **推荐方式（单设备按需接入，不影响全家网络）**：在电脑 / 手机 / Apple TV / 游戏机的网络设置中，将 IP 改为静态（如 `192.168.1.50`），**默认网关** 与 **DNS 服务器** 均指向 `192.168.1.2`。
 - **全局接管方式（路由器 DHCP 统一下发）**：在主路由器的 LAN DHCP 设置中，将「默认网关」与「主 DNS」设为 `192.168.1.2`（注意务必把 `192.168.1.2` 排除在主路由 DHCP 地址池之外，防止 IP 冲突）。
 
-### 5. 常见问题排查
+### 4. 常见问题排查
 
 | 现象 | 原因与解决方法 |
 | --- | --- |

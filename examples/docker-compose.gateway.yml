@@ -1,16 +1,17 @@
-# Example: Transparent Side-Router Gateway (macvlan + Built-in Rust TUN + DNS 53)
+# Example: Transparent Side-Router Gateway (Auto-created macvlan + Built-in Rust TUN + DNS 53)
 #
-# Prerequisites:
-#   1. Enable promiscuous mode on your host NIC if needed:
-#        sudo ip link set eth0 promisc on
-#   2. Create a macvlan network matching your LAN subnet (adjust eth0 / subnet / gateway):
-#        docker network create -d macvlan \
-#          --subnet=192.168.1.0/24 \
-#          --gateway=192.168.1.1 \
-#          -o parent=eth0 concord_lan
-#   3. Pick an unused static IP for Concord (e.g. 192.168.1.2 below), start this stack,
-#      open http://192.168.1.2:8080 -> Overrides -> Click "Transparent Gateway".
-#   4. Point client devices (or router DHCP Gateway & DNS) to 192.168.1.2.
+# Zero manual `docker network create` needed — just edit the 3 marked LAN fields below and run:
+#   docker compose up -d
+#
+# Then open http://<HOST-IP>:3030 (or http://<GATEWAY-IP>:8080 from another LAN device),
+# import a profile, and click "Transparent Gateway" in Dashboard / Overrides.
+# Finally, point client devices (or router DHCP Gateway & DNS) to the static gateway IP.
+#
+# Notes:
+# - If your host already has a macvlan network on the same parent NIC (e.g. from another stack),
+#   switch `a_concord_lan` below to `external: true` and reuse that existing network name.
+# - Changing host ports (e.g. "3030:8080" -> "9099:8080") works immediately without touching socat.
+#   Keep container internal CONCORD_WEB_PORT=8080 fixed (or set it via `.env` so both services match).
 
 services:
   concord:
@@ -36,26 +37,47 @@ services:
     environment:
       TZ: Asia/Shanghai
       CONCORD_WEB_SECRET: change-me-strong-secret
-      CONCORD_WEB_PORT: "8080"
+      CONCORD_WEB_PORT: "${CONCORD_WEB_PORT:-8080}"
     volumes:
       - ./data:/data
     networks:
-      concord_lan:
-        ipv4_address: 192.168.1.2   # Static gateway IP on your LAN
-      # Optional dual-network management bridge (lets the host / local reverse proxy like
-      # Lucky or Nginx reach Concord directly via the bridge IP, e.g. http://172.16.86.2:8080,
-      # and lets Concord reach host services via the bridge gateway IP, e.g. 172.16.86.1,
-      # bypassing Linux macvlan host isolation. Note: Docker does NOT publish `ports:` on the
-      # secondary bridge when macvlan is the primary/default-route network; ensure the macvlan
-      # network name sorts alphabetically before the bridge name on Docker Compose < 2.27):
-      # concord_mgmt: {}
+      a_concord_lan:
+        ipv4_address: 192.168.1.2     # (1) Pick an unused static IP on your LAN
+      concord_mgmt: {}
+
+  # Lightweight (~3 MB RAM) L4 port forwarder on the bridge network so the host itself,
+  # Tailscale, and reverse proxies can reach Web UI (:3030) and Mixed Proxy (:7890) via
+  # the host IP without hitting Linux macvlan host isolation.
+  concord-proxy:
+    image: alpine/socat:latest
+    container_name: concord-proxy
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        socat TCP-LISTEN:7890,fork,reuseaddr TCP:concord:7890 &
+        socat UDP-LISTEN:7890,fork,reuseaddr UDP:concord:7890 &
+        exec socat TCP-LISTEN:${CONCORD_WEB_PORT:-8080},fork,reuseaddr TCP:concord:${CONCORD_WEB_PORT:-8080}
+    ports:
+      - "3030:${CONCORD_WEB_PORT:-8080}"  # Host Web UI port (change left side freely)
+      - "7890:7890/tcp"                   # Host Mixed Proxy TCP (optional)
+      - "7890:7890/udp"                   # Host Mixed Proxy UDP (optional)
+    depends_on:
+      - concord
+    networks:
+      - concord_mgmt
 
 networks:
-  concord_lan:
-    external: true
-  # concord_mgmt:
-  #   driver: bridge
-  #   ipam:
-  #     config:
-  #       - subnet: 172.16.86.0/24
-  #         gateway: 172.16.86.1
+  # Prefixed with `a_` so Docker assigns it as the primary default-route NIC (eth0).
+  # If your NIC/switch/VM blocks promiscuous mode, change `driver: macvlan` to
+  # `driver: ipvlan` and add `ipvlan_mode: l2` under driver_opts.
+  a_concord_lan:
+    driver: macvlan
+    driver_opts:
+      parent: eth0                    # (2) Host LAN NIC (e.g. eth0 / ens18 / kvmbr0 / ovs_eth0)
+    ipam:
+      config:
+        - subnet: 192.168.1.0/24      # (3) Your LAN subnet & main router gateway
+          gateway: 192.168.1.1
+  concord_mgmt:
+    driver: bridge

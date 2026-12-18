@@ -197,23 +197,9 @@ Log in at `http://<HOST-IP>:8080`, import your subscription in **Profiles**, the
 
 Ideal for transparent routing of smart TVs, game consoles, phones, and IoT devices using Concord's native Rust TUN stack.
 
-### 1. Create a macvlan Network
+### 1. Deploy with a Single Compose File (Auto-creates macvlan)
 
-Adjust `eth0`, subnet, and router gateway to match your LAN:
-
-```bash
-sudo ip link set eth0 promisc on
-
-docker network create -d macvlan \
-  --subnet=192.168.1.0/24 \
-  --gateway=192.168.1.1 \
-  -o parent=eth0 \
-  concord_lan
-```
-
-### 2. Deploy the Gateway Container
-
-See [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml) (includes an optional dual-network management bridge comment so the host or a local reverse proxy like Lucky/Nginx can directly reach the secondary bridge IP, e.g. `172.16.86.2:8080`, bypassing Linux macvlan host isolation; note that Docker does not publish `ports:` onto the secondary bridge when macvlan is the primary/default-route network):
+See [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml). No manual `docker network create` is needed — adjust the 3 marked LAN parameters (`ipv4_address`, `parent` NIC, `subnet`/`gateway`) and run `docker compose up -d`:
 
 ```yaml
 services:
@@ -235,21 +221,57 @@ services:
       net.ipv4.conf.all.send_redirects: 0
       net.ipv4.conf.default.send_redirects: 0
     environment:
+      TZ: Asia/Shanghai
       CONCORD_WEB_SECRET: change-me-strong-secret
+      CONCORD_WEB_PORT: "${CONCORD_WEB_PORT:-8080}"
     volumes:
       - ./data:/data
     networks:
-      concord_lan:
-        ipv4_address: 192.168.1.2
+      a_concord_lan:
+        ipv4_address: 192.168.1.2     # (1) Unused static IP on your LAN
+      concord_mgmt: {}
+
+  # Optional (~3 MB RAM): exposes Web UI (:3030) and Mixed Proxy (:7890) on the host IP
+  # so the host itself and Tailscale clients bypass Linux macvlan host isolation.
+  concord-proxy:
+    image: alpine/socat:latest
+    container_name: concord-proxy
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        socat TCP-LISTEN:7890,fork,reuseaddr TCP:concord:7890 &
+        socat UDP-LISTEN:7890,fork,reuseaddr UDP:concord:7890 &
+        exec socat TCP-LISTEN:${CONCORD_WEB_PORT:-8080},fork,reuseaddr TCP:concord:${CONCORD_WEB_PORT:-8080}
+    ports:
+      - "3030:${CONCORD_WEB_PORT:-8080}"   # Change left side freely to change host port
+      - "7890:7890/tcp"
+      - "7890:7890/udp"
+    depends_on:
+      - concord
+    networks:
+      - concord_mgmt
 
 networks:
-  concord_lan:
-    external: true
+  # Prefixed with `a_` so Docker assigns it as eth0 (default route).
+  # Reuse an existing macvlan with `external: true`, or switch to `driver: ipvlan` (ipvlan_mode: l2) if promiscuous mode is unavailable.
+  a_concord_lan:
+    driver: macvlan
+    driver_opts:
+      parent: eth0                    # (2) Host physical NIC (e.g. eth0 / kvmbr0)
+    ipam:
+      config:
+        - subnet: 192.168.1.0/24      # (3) LAN subnet & router gateway
+          gateway: 192.168.1.1
+  concord_mgmt:
+    driver: bridge
 ```
 
-### 3. Apply the Transparent Gateway Preset
+> **Port Changes**: To change the host port, edit only the left side of `ports:` (e.g. `"9099:8080"`) — `concord-proxy` continues working untouched. If you change `CONCORD_WEB_PORT` (via `.env`) or `mixed-port` (`7890`) in Web UI Overrides, keep the target port in `concord-proxy` in sync.
 
-1. Open `http://192.168.1.2:8080` from another device on your LAN and import a profile.
+### 2. Apply the Transparent Gateway Preset
+
+1. Open `http://<HOST-IP>:3030` (or `http://192.168.1.2:8080` from another LAN device) and import a profile.
 2. Click **Transparent Gateway** in **Dashboard** or **Overrides**. This automatically configures:
    - Built-in Rust TUN (`concord0`, `auto-route`, `auto-detect-interface`, `strict-route`, `dns-hijack: ["any:53", "tcp://any:53"]`)
    - Anti-loop `route-exclude-address` for all private, CGNAT, and link-local subnets (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `100.64.0.0/10`, `fc00::/7`, `fe80::/10`)
@@ -257,7 +279,7 @@ networks:
    - Protocol Sniffer (HTTP / TLS / QUIC)
 3. Point individual client devices' **Gateway** and **DNS** to `192.168.1.2`, or configure your main router's DHCP server to hand out `192.168.1.2` as Gateway & DNS (keeping `192.168.1.2` outside the DHCP pool).
 
-### 4. Troubleshooting
+### 3. Troubleshooting
 
 - **Host cannot reach `192.168.1.2:8080`**: Standard Linux macvlan host isolation; access the UI from another LAN device or add a host macvlan shim interface.
 - **No external connectivity**: Verify `/dev/net/tun` exists on the host, `NET_ADMIN` + `ip_forward=1` are active, and inspect **Logs → Core Process Output**.
