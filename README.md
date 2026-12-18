@@ -289,6 +289,16 @@ networks:
           gateway: 192.168.1.1
   concord_mgmt:
     driver: bridge
+    # 可选：为 Concord 提供永不失效的 IPv6 出口（固定内网 ULA + 宿主机 Docker NAT66），
+    # 即使代理节点 IPv4 被墙也能经 IPv6 连接节点，且不受家宽动态 IPv6 前缀变更影响。
+    # 需宿主机 Docker 已开启 "ipv6": true, "ip6tables": true，并在覆写策略开启 network.ipv6: true：
+    # enable_ipv6: true
+    # ipam:
+    #   config:
+    #     - subnet: 172.16.86.0/24
+    #       gateway: 172.16.86.1
+    #     - subnet: fd00:16:86::/64
+    #       gateway: fd00:16:86::1
 ```
 
 > **修改端口提示**：如需更改宿主机暴露端口，**只改 `ports:` 左侧**（例如 `"9099:8080"`），容器内保持 `8080` 不动，`concord-proxy` 无需任何修改；若改动了 `CONCORD_WEB_PORT`（通过 `.env`）或 Web UI 里的 `mixed-port`（默认 `7890`），需确保 `concord-proxy` 转发目标端口同步一致。
@@ -315,7 +325,7 @@ networks:
 | **接入网关后能解析域名但无法访问外网** | 检查宿主机是否已加载 `tun` 内核模块（`ls -l /dev/net/tun`），以及容器是否配置了 `cap_add: [NET_ADMIN]` 和 `net.ipv4.ip_forward=1`。可在 Web UI **实时日志 → 查看容器进程标准输出** 确认 TUN 设备是否成功创建。 |
 | **部分局域网设备访问内网 NAS 变慢或不通** | 检查 **覆写策略 → TUN → `route-exclude-address`** 是否包含你的局域网 CIDR（如 `192.168.1.0/24`），并确认 `rp_filter=0` 已在 `sysctls` 生效。 |
 | **53 端口被占用** | 使用 macvlan 时容器拥有独立网络命名空间，不会与宿主机的 `systemd-resolved` 冲突；若使用 `network_mode: host`，请先关闭宿主机 53 端口监听或将 DNS 改为 `<宿主机IP>:53`（注：主力 NAS 如运行公网服务/DERP/Tailscale，不建议使用 `host` 模式跑 TUN）。 |
-| **家里有公网 IPv6，接入旁路由后访问外网变慢或绕过分流** | 主路由广播 IPv6 RA / IPv6 DNS（RDNSS）时，客户端可能绕过 IPv4 旁路由直接走主路由 IPv6 出网或直连运营商 IPv6 DNS。<br/>• **推荐做法**：关闭主路由 LAN 侧的 IPv6 DNS 广播（或仅在接入旁路由的终端关闭 IPv6），让 Concord（默认 `dns.ipv6: false`）只返回 IPv4 Fake-IP，实现 100% 干净分流；同时 NAS 宿主机和其他未改网关的设备依然保留原生公网 IPv6（PT/DDNS 不受影响）。<br/>• 如确需透明网关转发 IPv6，需给 `macvlan` 配置静态 IPv6 子网并在覆写中开启 `ipv6` / `dns.ipv6`（注意家宽动态 IPv6 前缀变更会导致静态配置失效）。 |
+| **家里有公网 IPv6，既想防止节点 IPv4 被墙（需 IPv6 连节点），又不想局域网绕路** | **推荐「固定内网 ULA + NAT66」解耦方案**（见上方 `concord_mgmt` 注释模板）：<br/>• **出口连节点（Concord → VPS）**：给 `concord_mgmt` 桥接开启 `enable_ipv6: true` 并配固定私有 ULA（如 `fd00:16:86::/64`），宿主机 Docker（`ip6tables: true`）自动做 NAT66 跟随动态公网 IPv6 前缀；再在 Web UI 覆写策略开启 `network.ipv6: true`，即可直连纯 IPv6 / IPv4 被墙节点，且家宽重拨换前缀也永不失效。<br/>• **入口防绕路（局域网终端 → Concord）**：保持 `dns.ipv6: false`，关闭主路由 LAN 侧的 IPv6 DNS 广播（RDNSS）或仅在接入旁路由的终端关闭 IPv6，终端走 IPv4 Fake-IP 100% 干净分流，同时 NAS 宿主机/PT 设备依然保留原生公网 IPv6。 |
 
 ---
 

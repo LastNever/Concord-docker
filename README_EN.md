@@ -269,6 +269,16 @@ networks:
           gateway: 192.168.1.1
   concord_mgmt:
     driver: bridge
+    # Optional: Permanent IPv6 outbound via fixed ULA + Docker NAT66 (survives ISP dynamic
+    # IPv6 prefix rotation so Concord can always reach IPv6-only / IPv4-blocked proxy nodes;
+    # requires Docker `"ipv6": true, "ip6tables": true` + `network.ipv6: true` in Overrides):
+    # enable_ipv6: true
+    # ipam:
+    #   config:
+    #     - subnet: 172.16.86.0/24
+    #       gateway: 172.16.86.1
+    #     - subnet: fd00:16:86::/64
+    #       gateway: fd00:16:86::1
 ```
 
 > **Port Changes**: To change the host port, edit only the left side of `ports:` (e.g. `"9099:8080"`) — `concord-proxy` continues working untouched. If you change `CONCORD_WEB_PORT` (via `.env`) or `mixed-port` (`7890`) in Web UI Overrides, keep the target port in `concord-proxy` in sync.
@@ -288,7 +298,7 @@ networks:
 - **Host cannot reach `192.168.1.2:8080`**: Standard Linux macvlan host isolation; access the UI from another LAN device or add a host macvlan shim interface.
 - **No external connectivity**: Verify `/dev/net/tun` exists on the host, `NET_ADMIN` + `ip_forward=1` are active, and inspect **Logs → Core Process Output**.
 - **LAN traffic broken**: Ensure your LAN CIDR is listed under **Overrides → TUN → `route-exclude-address`** and `rp_filter=0` is applied.
-- **Home LAN has IPv6 (bypass / slowness)**: If your main router advertises IPv6 RA + IPv6 DNS (RDNSS), dual-stack clients pointing their IPv4 gateway to Concord may bypass Concord over IPv6. The cleanest homelab setup is disabling router LAN IPv6 DNS (RDNSS) — or disabling IPv6 on gateway-routed devices — so Concord (`dns.ipv6: false`) returns IPv4 Fake-IP cleanly while your NAS host and other non-gateway devices keep native public IPv6. (Dual-stack IPv6 transparent routing via Docker `macvlan` requires static IPv6 subnet config, which breaks when residential ISPs rotate dynamic prefixes.)
+- **Home LAN has IPv6 (dialing IPv6 proxy nodes without LAN bypass)**: Decouple outbound from inbound using the **fixed ULA + Docker NAT66** option in `concord_mgmt` above (`enable_ipv6: true`, `fd00:16:86::/64` with Docker `"ipv6": true, "ip6tables": true`) and set `network.ipv6: true` in Overrides — Concord gets permanent IPv6 outbound that automatically tracks your host's dynamic ISP prefix. Meanwhile, keep `dns.ipv6: false` and disable router LAN IPv6 DNS (RDNSS) (or IPv6 on gateway-routed devices) so LAN clients route cleanly via IPv4 Fake-IP while your NAS host keeps native public IPv6.
 
 ---
 
