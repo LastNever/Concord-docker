@@ -5,8 +5,8 @@ on:
     branches: [main]
     tags: ["v*"]
   schedule:
-    # Daily check for new upstream concord-net/concord releases (03:00 UTC)
-    - cron: "0 3 * * *"
+    # Daily check for new upstream concord-net/concord releases (19:13 UTC / 03:13 CST)
+    - cron: "13 19 * * *"
   workflow_dispatch:
     inputs:
       concord_version:
