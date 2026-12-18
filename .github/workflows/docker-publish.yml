@@ -1,4 +1,4 @@
-name: Build & Publish Docker Image
+name: Build & Publish Docker & Native Release
 
 on:
   push:
@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
   packages: write
 
 jobs:
@@ -30,6 +30,8 @@ jobs:
     outputs:
       concord_version: ${{ steps.resolve.outputs.concord_version }}
       concord_tag: ${{ steps.resolve.outputs.concord_tag }}
+      app_version: ${{ steps.resolve.outputs.app_version }}
+      release_tag: ${{ steps.resolve.outputs.release_tag }}
       should_build: ${{ steps.check.outputs.should_build }}
     steps:
       - name: Resolve concord-net/concord version
@@ -47,9 +49,17 @@ jobs:
           fi
           # Docker tags do not allow '+' (e.g. v0.1.0+3 -> v0.1.0-3)
           DOCKER_TAG="$(printf '%s' "${RAW_TAG}" | tr '+' '-')"
+          APP_VER="${DOCKER_TAG}"
+          RELEASE_TAG="${DOCKER_TAG}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            APP_VER="${GITHUB_REF#refs/tags/}"
+            RELEASE_TAG="${APP_VER}"
+          fi
           echo "concord_version=${RAW_TAG}" >> "$GITHUB_OUTPUT"
           echo "concord_tag=${DOCKER_TAG}" >> "$GITHUB_OUTPUT"
-          echo "Resolved Concord release: ${RAW_TAG} (Docker tag: ${DOCKER_TAG})"
+          echo "app_version=${APP_VER}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved Concord release: ${RAW_TAG} (Docker/Release tag: ${RELEASE_TAG})"
 
       - name: Check whether build is needed
         id: check
@@ -111,7 +121,7 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Compute image tags & app version
+      - name: Compute image tags
         id: meta
         env:
           CONCORD_TAG: ${{ needs.resolve-version.outputs.concord_tag }}
@@ -120,11 +130,9 @@ jobs:
         run: |
           CONCORD_TAG_NO_V="${CONCORD_TAG#v}"
           SHORT_SHA="${GITHUB_SHA::7}"
-          APP_VER="${CONCORD_TAG}"
           EXTRA_TAG=""
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             EXTRA_TAG="${GITHUB_REF#refs/tags/}"
-            APP_VER="${EXTRA_TAG}"
           fi
 
           TAGS=()
@@ -149,7 +157,6 @@ jobs:
           fi
 
           {
-            echo "app_version=${APP_VER}"
             echo "tags<<EOF"
             printf '%s\n' "${TAGS[@]}"
             echo "EOF"
@@ -164,8 +171,194 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           build-args: |
             CONCORD_VERSION=${{ needs.resolve-version.outputs.concord_version }}
-            APP_VERSION=${{ steps.meta.outputs.app_version }}
+            APP_VERSION=${{ needs.resolve-version.outputs.app_version }}
           secrets: |
             github_token=${{ secrets.GITHUB_TOKEN }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  build-native-packages:
+    name: Build Native Bundle (${{ matrix.arch }})
+    needs: resolve-version
+    if: needs.resolve-version.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            rust_target: x86_64-unknown-linux-gnu
+            rust_arch: x86_64
+          - arch: arm64
+            rust_target: aarch64-unknown-linux-gnu
+            rust_arch: aarch64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build Web UI
+        run: |
+          npm install -g pnpm@12
+          cd web
+          pnpm install --frozen-lockfile
+          pnpm run build
+          rm -rf ../backend/assets/dist && mkdir -p ../backend/assets/dist
+          cp -r dist/. ../backend/assets/dist/
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+          key: native-${{ matrix.arch }}
+
+      - name: Install arm64 cross-compiler
+        if: matrix.arch == 'arm64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu
+
+      - name: Build Rust concord-webui (${{ matrix.arch }})
+        working-directory: backend
+        env:
+          APP_VERSION: ${{ needs.resolve-version.outputs.app_version }}
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+          CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
+        run: |
+          cargo build --release --locked --target "${{ matrix.rust_target }}"
+
+      - name: Package native bundle (concord-webui + concord + geodata + uninstall.sh)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CONCORD_VERSION: ${{ needs.resolve-version.outputs.concord_version }}
+          ARCH: ${{ matrix.arch }}
+          RUST_TARGET: ${{ matrix.rust_target }}
+          RUST_ARCH: ${{ matrix.rust_arch }}
+        run: |
+          set -euxo pipefail
+          STAGE="dist-native/${ARCH}"
+          TMP_DL="$(mktemp -d)"
+          mkdir -p "${STAGE}/geodata"
+
+          # 1. Rust control plane
+          install -m 0755 "backend/target/${RUST_TARGET}/release/concord-webui" "${STAGE}/concord-webui"
+
+          # 2. Official concord-net/concord release binary + libconcord_tsnet.so with SHA256 verification
+          ENCODED_TAG="$(printf '%s' "${CONCORD_VERSION}" | sed 's/+/%2B/g')"
+          API_URL="https://api.github.com/repos/concord-net/concord/releases/tags/${ENCODED_TAG}"
+          CURL_OPTS="-fsSL --retry 5 --retry-delay 2 --retry-all-errors"
+          curl ${CURL_OPTS} -H "User-Agent: concord-client-CI" -H "Authorization: Bearer ${GH_TOKEN}" "${API_URL}" -o "${TMP_DL}/release.json"
+
+          ASSET_NAME="$(jq -r --arg s "-${RUST_ARCH}-unknown-linux-gnu.tar.gz" '.assets[] | select(.name | endswith($s)) | .name' "${TMP_DL}/release.json" | head -n1)"
+          ASSET_URL="$(jq -r --arg s "-${RUST_ARCH}-unknown-linux-gnu.tar.gz" '.assets[] | select(.name | endswith($s)) | .browser_download_url' "${TMP_DL}/release.json" | head -n1)"
+          SUMS_URL="$(jq -r '.assets[] | select(.name == "SHA256SUMS") | .browser_download_url' "${TMP_DL}/release.json" | head -n1)"
+          test -n "${ASSET_NAME}" && test "${ASSET_NAME}" != "null"
+          test -n "${ASSET_URL}" && test "${ASSET_URL}" != "null"
+          test -n "${SUMS_URL}" && test "${SUMS_URL}" != "null"
+
+          curl ${CURL_OPTS} -L "${ASSET_URL}" -o "${TMP_DL}/${ASSET_NAME}"
+          curl ${CURL_OPTS} -L "${SUMS_URL}" -o "${TMP_DL}/SHA256SUMS"
+          (cd "${TMP_DL}" && grep -F "${ASSET_NAME}" SHA256SUMS | sha256sum -c -)
+          tar -xzf "${TMP_DL}/${ASSET_NAME}" -C "${TMP_DL}"
+
+          CONCORD_PATH="$(find "${TMP_DL}" -maxdepth 3 -type f -name 'concord' | head -n1)"
+          test -n "${CONCORD_PATH}"
+          install -m 0755 "${CONCORD_PATH}" "${STAGE}/concord"
+          TSNET_PATH="$(find "${TMP_DL}" -maxdepth 3 -type f -name 'libconcord_tsnet.so' | head -n1 || true)"
+          if [ -n "${TSNET_PATH}" ]; then
+            install -m 0755 "${TSNET_PATH}" "${STAGE}/libconcord_tsnet.so"
+          fi
+          printf '%s\n' "${CONCORD_VERSION}" > "${STAGE}/concord-version"
+
+          # 3. Pre-bundled MetaCubeX geodata
+          curl ${CURL_OPTS} "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/release/geosite.dat" -o "${STAGE}/geodata/GeoSite.dat"
+          curl ${CURL_OPTS} "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/release/country.mmdb" -o "${STAGE}/geodata/Country.mmdb"
+          curl ${CURL_OPTS} "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/release/GeoLite2-ASN.mmdb" -o "${STAGE}/geodata/ASN.mmdb"
+          test "$(stat -c %s "${STAGE}/geodata/GeoSite.dat")" -gt 1000000
+          test "$(stat -c %s "${STAGE}/geodata/Country.mmdb")" -gt 1000000
+          test "$(stat -c %s "${STAGE}/geodata/ASN.mmdb")" -gt 100000
+
+          # 4. Bundled uninstaller
+          install -m 0755 scripts/uninstall.sh "${STAGE}/uninstall.sh"
+
+          # 5. Create tarball
+          mkdir -p release-assets
+          tar -C "${STAGE}" -czf "release-assets/concord-client-linux-${ARCH}.tar.gz" .
+          ls -lh "release-assets/concord-client-linux-${ARCH}.tar.gz"
+          rm -rf "${TMP_DL}"
+
+      - name: Upload native tarball artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.arch }}
+          path: release-assets/concord-client-linux-${{ matrix.arch }}.tar.gz
+          retention-days: 5
+
+  publish-release:
+    name: Publish GitHub Release (Native Bundles)
+    needs: [resolve-version, build-native-packages]
+    if: needs.resolve-version.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download native artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Generate SHA256SUMS & Publish Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.resolve-version.outputs.release_tag }}
+          CONCORD_VERSION: ${{ needs.resolve-version.outputs.concord_version }}
+          CONCORD_TAG: ${{ needs.resolve-version.outputs.concord_tag }}
+        run: |
+          set -euxo pipefail
+          cd release-assets
+          sha256sum concord-client-linux-amd64.tar.gz concord-client-linux-arm64.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+
+          NOTES="$(cat <<EOF
+          ## concord-client ${RELEASE_TAG}
+
+          - **Concord Core**: \`${CONCORD_VERSION}\` (SHA256 verified from \`concord-net/concord\`)
+          - **Control Plane**: Rust single-binary \`concord-webui\` with embedded Web UI
+          - **Geodata**: Pre-bundled \`GeoSite.dat\`, \`Country.mmdb\`, and \`ASN.mmdb\`
+          - **Docker Images**: \`lastnever/concord-client:${CONCORD_TAG}\` / \`ghcr.io/lastnever/concord-client:${CONCORD_TAG}\` (\`linux/amd64\`, \`linux/arm64\`)
+
+          ### Linux Native One-Line Install
+          \`\`\`bash
+          curl -fsSL https://raw.githubusercontent.com/LastNever/concord-client/main/scripts/install.sh | sudo bash
+          \`\`\`
+          EOF
+          )"
+
+          if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" \
+              concord-client-linux-amd64.tar.gz \
+              concord-client-linux-arm64.tar.gz \
+              SHA256SUMS \
+              --repo "${GITHUB_REPOSITORY}" \
+              --clobber
+            gh release edit "${RELEASE_TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "concord-client ${RELEASE_TAG}" \
+              --notes "${NOTES}" \
+              --latest
+          else
+            gh release create "${RELEASE_TAG}" \
+              concord-client-linux-amd64.tar.gz \
+              concord-client-linux-arm64.tar.gz \
+              SHA256SUMS \
+              --repo "${GITHUB_REPOSITORY}" \
+              --target "${GITHUB_SHA}" \
+              --title "concord-client ${RELEASE_TAG}" \
+              --notes "${NOTES}" \
+              --latest
+          fi

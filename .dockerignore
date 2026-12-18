@@ -2,12 +2,14 @@
 .github
 docs
 examples
+scripts
 README*.md
 docker-compose*.yml
 web/node_modules
 web/dist
-backend/internal/webui/dist/*
-!backend/internal/webui/dist/index.html
+backend/target
+backend/assets/dist/*
+!backend/assets/dist/index.html
 *.log
 .DS_Store
 Thumbs.db

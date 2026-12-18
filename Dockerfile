@@ -15,25 +15,79 @@ COPY web/ ./
 RUN pnpm run build
 
 # ==============================================================================
-# Stage 2: Build Go single-binary control plane with embedded Web UI
+# Stage 2: Build Rust single-binary control plane with embedded Web UI
 # ==============================================================================
-FROM --platform=$BUILDPLATFORM golang:1.24-bookworm AS go-builder
+FROM --platform=$BUILDPLATFORM rust:1-bookworm AS rust-builder
 
-ARG TARGETOS=linux
+ARG BUILDARCH
 ARG TARGETARCH
 ARG APP_VERSION=dev
 
 WORKDIR /src/backend
-COPY backend/go.mod backend/go.sum ./
-RUN go mod download
 
-COPY backend/ ./
-RUN rm -rf ./internal/webui/dist && mkdir -p ./internal/webui/dist
-COPY --from=web-builder /src/web/dist/ ./internal/webui/dist/
+RUN set -eux; \
+    if [ "${BUILDARCH}" != "${TARGETARCH}" ]; then \
+      apt-get update; \
+      case "${TARGETARCH}" in \
+        arm64) \
+          apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu; \
+          rustup target add aarch64-unknown-linux-gnu; \
+          ;; \
+        amd64) \
+          apt-get install -y --no-install-recommends gcc-x86-64-linux-gnu; \
+          rustup target add x86_64-unknown-linux-gnu; \
+          ;; \
+        *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+      esac; \
+      rm -rf /var/lib/apt/lists/*; \
+    fi
 
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
-    go build -trimpath -ldflags="-s -w -X main.Version=${APP_VERSION}" \
-    -o /out/concord-webui ./cmd/concord-webui
+# Pre-build dependencies for optimal Docker layer caching
+COPY backend/Cargo.toml backend/Cargo.lock backend/build.rs ./
+RUN mkdir -p src assets/dist && \
+    printf 'fn main() {}\n' > src/main.rs && \
+    printf '' > src/lib.rs && \
+    printf '<!doctype html><html></html>\n' > assets/dist/index.html && \
+    case "${TARGETARCH}" in \
+      amd64) RUST_TARGET="x86_64-unknown-linux-gnu" ;; \
+      arm64) RUST_TARGET="aarch64-unknown-linux-gnu" ;; \
+      *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac && \
+    if [ "${BUILDARCH}" = "${TARGETARCH}" ]; then \
+      cargo build --release --locked; \
+    else \
+      export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc; \
+      export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc; \
+      export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc; \
+      export CC_x86_64_unknown_linux_gnu=x86_64-linux-gnu-gcc; \
+      cargo build --release --locked --target "${RUST_TARGET}"; \
+    fi && \
+    rm -rf src
+
+# Copy actual Rust sources and built Web UI dist, then compile final release binary
+COPY backend/src ./src
+RUN rm -rf ./assets/dist && mkdir -p ./assets/dist
+COPY --from=web-builder /src/web/dist/ ./assets/dist/
+
+RUN set -eux; \
+    mkdir -p /out; \
+    case "${TARGETARCH}" in \
+      amd64) RUST_TARGET="x86_64-unknown-linux-gnu" ;; \
+      arm64) RUST_TARGET="aarch64-unknown-linux-gnu" ;; \
+      *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    touch src/main.rs src/lib.rs; \
+    if [ "${BUILDARCH}" = "${TARGETARCH}" ]; then \
+      APP_VERSION="${APP_VERSION}" cargo build --release --locked; \
+      cp target/release/concord-webui /out/concord-webui; \
+    else \
+      export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc; \
+      export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc; \
+      export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc; \
+      export CC_x86_64_unknown_linux_gnu=x86_64-linux-gnu-gcc; \
+      APP_VERSION="${APP_VERSION}" cargo build --release --locked --target "${RUST_TARGET}"; \
+      cp "target/${RUST_TARGET}/release/concord-webui" /out/concord-webui; \
+    fi
 
 # ==============================================================================
 # Stage 3: Runtime image (Debian trixie-slim for Concord glibc >= 2.39 requirement)
@@ -122,11 +176,12 @@ RUN --mount=type=secret,id=github_token \
     /usr/local/bin/concord -t -c "${TMP_DIR}/smoke.yaml"; \
     rm -rf "${TMP_DIR}"
 
-COPY --from=go-builder /out/concord-webui /usr/local/bin/concord-webui
+COPY --from=rust-builder /out/concord-webui /usr/local/bin/concord-webui
 
 ENV CONCORD_DATA_DIR=/data \
     CONCORD_WEB_PORT=8080 \
     CONCORD_CORE_ADDR=127.0.0.1:9090 \
+    CONCORD_GEODATA_DIR=/usr/share/concord/geodata \
     TZ=Asia/Shanghai
 
 RUN mkdir -p /data/concord /data/state

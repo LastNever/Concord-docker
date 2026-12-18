@@ -1,14 +1,14 @@
 <div align="center">
   <img src="docs/logo.svg" alt="concord-client" width="420" />
-  <p><strong>Headless Docker &amp; Web UI Client for Concord — Built for Servers, NAS &amp; Soft Routers</strong></p>
-  <p>High-performance Rust Clash-compatible core <a href="https://github.com/concord-net/concord">concord-net/concord</a> · Go Control Plane · FlClash-Inspired Web UI</p>
+  <p><strong>Full-Stack Rust Headless Client for Concord — Built for Linux Servers, NAS &amp; Soft Routers</strong></p>
+  <p>Rust Proxy Core <a href="https://github.com/concord-net/concord">concord-net/concord</a> · Rust Single-Binary Control Plane · FlClash-Inspired Web UI</p>
 
   <p>
     <a href="https://github.com/LastNever/concord-client/actions/workflows/ci.yml">
       <img src="https://github.com/LastNever/concord-client/actions/workflows/ci.yml/badge.svg" alt="CI" />
     </a>
     <a href="https://github.com/LastNever/concord-client/actions/workflows/docker-publish.yml">
-      <img src="https://github.com/LastNever/concord-client/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish" />
+      <img src="https://github.com/LastNever/concord-client/actions/workflows/docker-publish.yml/badge.svg" alt="Release & Docker Publish" />
     </a>
     <a href="https://hub.docker.com/r/lastnever/concord-client">
       <img src="https://img.shields.io/docker/v/lastnever/concord-client?sort=semver&label=Docker%20Hub&logo=docker&color=2496ED" alt="Docker Hub" />
@@ -33,7 +33,7 @@
 ---
 
 > **Target Use Cases & Desktop Recommendation**
-> - **Built for Headless Environments**: `concord-client` is tailored for **headless Linux servers, NAS appliances (ZSpace, Synology, Unraid, TrueNAS), soft routers, and homelabs**, delivering a single-container proxy and transparent gateway managed via a modern Web UI.
+> - **Built for Headless Environments**: `concord-client` is tailored for **headless Linux servers, NAS appliances (ZSpace, Synology, Unraid, TrueNAS), soft routers, and homelabs**, available as both an **all-in-one Docker image** and a **native Linux systemd package** managed through a modern Web UI.
 > - **Desktop & Mobile OS**: On Windows, macOS, desktop Linux, and Android, please use the official companion GUI client **[FlClash (`concord-net/FlClash`)](https://github.com/concord-net/FlClash)** for native desktop/mobile integration.
 
 ## Screenshots
@@ -65,12 +65,12 @@
 
 ## Highlights
 
-- **Ultra-Efficient Rust Proxy Core + Bundled Geodata**: Ships the latest official `concord-net/concord` Linux release (strict `SHA256SUMS` verification, including `libconcord_tsnet.so`) plus pre-bundled `MetaCubeX/meta-rules-dat` (`GeoSite.dat`, `Country.mmdb`, `ASN.mmdb`) provisioned automatically into `/data/concord/` on boot (never overwriting user-updated files), so `GEOSITE`/`GEOIP` subscriptions reload instantly even in restricted networks.
-- **Single-Binary Go Control Plane (`concord-webui`)**: Zero-CGO binary embedding the entire React frontend via `//go:embed`. Supervises `concord` with start/stop/restart, synchronous Clash REST reload (surfacing real core errors instead of swallowing them), `SIGHUP` fallback, exponential crash backoff, scheduled subscription auto-updates, and runtime container TUN/`CAP_NET_ADMIN` detection.
-- **Safe Config Synthesis & `concord -t` Validation**: Merges upstream profiles with network/port, DNS, TUN, Sniffer, prepend/append custom rules, and MITM overrides without mutating the source subscription. Automatically runs `concord -t` before every apply, rolling back cleanly on validation errors and surfacing structured warnings in the UI.
-- **FlClash-Inspired Web UI**: Responsive collapsible sidebar, frosted top status bar, Light/Dark/System themes, and Chinese/English i18n across 9 views: Dashboard, Proxies, Profiles, Overrides, MITM, Connections, Rules (including live `PATCH /rules/disable` toggles & hit counters), Logs, and Settings (backup/restore).
-- **Secure Authentication & Isolated Core Secret**: Supports `CONCORD_WEB_SECRET` (or auto-generates a strong random secret on first boot at `/data/state/web_secret`), HttpOnly HMAC session cookies + Bearer tokens, and proxies `/api/clash/*` (HTTP + WebSocket) while injecting an internal core secret so core credentials never reach the browser.
-- **Automated Multi-Arch Builds**: GitHub Actions builds and publishes `linux/amd64` and `linux/arm64` images to both Docker Hub and GHCR, with a daily upstream release check.
+- **Full-Stack Rust · Ultra-Lightweight**: Pairs the official `concord-net/concord` Rust proxy core (strict `SHA256SUMS` verification, including `libconcord_tsnet.so`) with the single-binary Rust control plane `concord-webui` (embedded React SPA, zero external runtime dependencies, minimal memory footprint).
+- **Pre-Bundled Geodata Out of the Box**: Ships official `MetaCubeX/meta-rules-dat` (`GeoSite.dat`, `Country.mmdb`, `ASN.mmdb`) provisioned automatically on boot (never overwriting user-updated databases), so `GEOSITE`/`GEOIP` subscriptions reload instantly even in restricted networks.
+- **Resilient Lifecycle & `concord -t` Validation**: Supervises `concord` with start/stop/restart, synchronous Clash REST reload (surfacing real core errors), `SIGHUP` fallback, exponential crash backoff, scheduled subscription refreshes, and runtime TUN/`CAP_NET_ADMIN` detection. Runs `concord -t` before every apply and rolls back cleanly on validation errors.
+- **FlClash-Inspired Web UI**: Responsive sidebar, frosted top status bar, Light/Dark/System themes, and Chinese/English i18n across Dashboard, Proxies, Profiles, Overrides, MITM, Connections, Rules (live per-rule toggles & hit counters), Logs, and Settings (backup/restore).
+- **Secure Authentication & Isolated Core Secret**: Supports `CONCORD_WEB_SECRET` (or auto-generates a strong random secret on first boot), HttpOnly HMAC session cookies + Bearer tokens, and proxies `/api/clash/*` (HTTP + WebSocket) while injecting an internal core secret so core credentials never reach the browser.
+- **Multi-Arch Docker & Native Linux Bundles**: Ready-to-use `linux/amd64` and `linux/arm64` images on Docker Hub and GHCR, plus one-line native Linux install and zero-residue uninstall scripts.
 
 ---
 
@@ -78,37 +78,35 @@
 
 ```mermaid
 flowchart LR
-    Browser["Browser / Mobile Web UI"] -->|HTTP & WS :8080<br/>Cookie / Bearer Auth| Control["Go Control Plane<br/>concord-webui"]
+    Browser["Browser / Mobile Web UI"] -->|HTTP & WS :8080<br/>Cookie / Bearer Auth| Control["Rust Control Plane<br/>concord-webui"]
     LAN["LAN Clients / Gateway Traffic"] -->|HTTP/SOCKS5 :7890<br/>or TUN + DNS :53| Core["Concord Rust Core<br/>concord run"]
 
-    subgraph Container["All-in-One concord-client Container (debian:trixie-slim)"]
+    subgraph Runtime["concord-client (Docker Container or Linux systemd)"]
         Control -->|embedded SPA| UI["React FlClash UI"]
         Control -->|"/api/clash/* Reverse Proxy<br/>Injects Internal Secret"| Core
-        Control -->|"concord -t Precheck<br/>SIGHUP Hot Reload"| Core
-        Control <--> State[("/data/state/<br/>profiles / overrides / mitm")]
-        Core <--> Home[("/data/concord/<br/>config.yaml / geodata / mitm")]
+        Control -->|"concord -t Precheck<br/>REST / SIGHUP Reload"| Core
+        Control <--> State[("state/<br/>profiles / overrides / mitm")]
+        Core <--> Home[("concord/<br/>config.yaml / geodata / mitm")]
     end
 ```
 
 ---
 
-## Quick Start
+## Quick Start (Docker)
 
-### Docker Compose (Recommended — Default LAN Shared Proxy Mode)
+### Docker Compose (Default LAN Shared Proxy Mode)
 
-> ⚠️ **Important: The two deployment modes require DIFFERENT Docker launch configurations!**
+> ⚠️ **Important: Choose the right Docker compose template for your scenario**
 >
-> The root `docker-compose.yml` uses a **standard bridge network (sharing the host IP)** and is intended **only for Scenario 1 (LAN Shared HTTP/SOCKS5 Proxy)**.  
-> To run **Scenario 2 (Transparent Side-Router Gateway)** where LAN devices point their Gateway/DNS to Concord, you **cannot** simply click a preset inside a default bridge container — you must launch the container with [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml) (`macvlan` static LAN IP + `NET_ADMIN` + `/dev/net/tun` + `ip_forward`).
+> The root `docker-compose.yml` runs on a **standard bridge network (sharing the host IP)** and is intended for **Scenario 1 (LAN Shared HTTP/SOCKS5 Proxy)**.  
+> To run **Scenario 2 (Transparent Gateway / Side-Router)**, deploy using [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml) (`macvlan` dedicated LAN IP for NAS/hosts) or [`examples/docker-compose.gateway-host.yml`](examples/docker-compose.gateway-host.yml) (`network_mode: host` for dedicated soft routers).
 
-| Aspect | Scenario 1: LAN Shared Proxy (default `docker-compose.yml`) | Scenario 2: Transparent Gateway (`examples/docker-compose.gateway.yml`) |
+| Aspect | Scenario 1: LAN Shared Proxy (default `docker-compose.yml`) | Scenario 2: Transparent Gateway (`gateway.yml` / `gateway-host.yml`) |
 | --- | --- | --- |
-| **Container Network** | Default bridge (or `host`), shares host IP | `macvlan` dedicated static LAN IP (optionally plus a management bridge for host/reverse-proxy UI access) |
-| **Privileges & Devices** | Unprivileged; no `/dev/net/tun` required | Requires `cap_add: [NET_ADMIN, NET_BIND_SERVICE]`, `/dev/net/tun`, and `ip_forward`/`rp_filter` sysctls |
-| **Client Setup** | Manually set HTTP/SOCKS5 proxy to `<HOST-IP>:7890` | Point client **Default Gateway** & **DNS** to `<CONTAINER-IP>` (no client app needed) |
-| **Web UI Preset Effect** | Enables `allow-lan` + `:7890` and **force-disables TUN** (safe with desktop profiles shipping `tun.enable: true`) | Enables built-in Rust TUN + DNS `:53` + `fake-ip` + anti-loop routes (only available in TUN-capable containers) |
-
-> 💡 Web UI presets **only edit Concord's YAML overrides**; they cannot dynamically grant `CAP_NET_ADMIN`, `/dev/net/tun`, or a dedicated LAN IP. When running in a default bridge container, the Web UI automatically detects missing TUN capabilities and disables the Transparent Gateway preset with an explanation.
+| **Container Network** | Default bridge, shares host IP | `macvlan` dedicated static IP (NAS/general hosts) or `network_mode: host` (soft routers) |
+| **Privileges & Devices** | Unprivileged; no `/dev/net/tun` required | Requires `cap_add: [NET_ADMIN, NET_RAW, NET_BIND_SERVICE]`, `/dev/net/tun`, and `ip_forward` |
+| **Client Setup** | Manually set HTTP/SOCKS5 proxy to `<HOST-IP>:7890` | Point client **Default Gateway** & **DNS** to gateway IP (no client app needed) |
+| **Web UI Preset Effect** | Enables `allow-lan` + `:7890` and **force-disables TUN** (safe with desktop subscriptions) | Enables built-in Rust TUN + DNS `:53` + `fake-ip` + anti-loop routes (when TUN-capable) |
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/LastNever/concord-client/main/docker-compose.yml
@@ -116,7 +114,7 @@ curl -fsSLO https://raw.githubusercontent.com/LastNever/concord-client/main/dock
 docker compose up -d
 ```
 
-Open `http://<HOST-IP>:8080` in your browser. On first boot without any profile, Concord starts immediately with a safe built-in default profile so you can configure everything from the Web UI.
+Open `http://<HOST-IP>:8080` in your browser. On first boot without any profile, Concord starts immediately with a safe built-in default profile.
 
 ### Docker CLI
 
@@ -133,7 +131,7 @@ docker run -d \
   lastnever/concord-client:latest
 ```
 
-> **Container Registries:**
+> **Multi-Arch Images (`linux/amd64` & `linux/arm64`):**
 > - Docker Hub: `lastnever/concord-client:latest`
 > - GHCR: `ghcr.io/lastnever/concord-client:latest`
 
@@ -144,11 +142,11 @@ docker run -d \
 | Variable | Default | Description |
 | --- | --- | --- |
 | `CONCORD_WEB_PORT` | `8080` | Web UI & control plane HTTP port |
-| `CONCORD_WEB_SECRET` | *(auto-generated)* | Web UI password; if omitted, generated once, saved to `/data/state/web_secret`, and printed in container logs |
+| `CONCORD_WEB_SECRET` | *(auto-generated)* | Web UI password; if omitted, generated once, saved to `<DATA_DIR>/state/web_secret`, and printed in startup logs |
 | `CONCORD_NO_AUTH` | `false` | Set `true` to disable Web UI login (**trusted isolated LAN only**) |
-| `CONCORD_DATA_DIR` | `/data` | Persistent root directory (`/data/concord` for core home, `/data/state` for control plane metadata) |
-| `CONCORD_CORE_ADDR` | `127.0.0.1:9090` | Internal Concord Clash controller address (proxied by Go control plane) |
-| `TZ` | `Asia/Shanghai` | Container timezone |
+| `CONCORD_DATA_DIR` | Docker `/data` · Native `/var/lib/concord-client` | Persistent root directory (`concord/` for core home, `state/` for control plane metadata) |
+| `CONCORD_CORE_ADDR` | `127.0.0.1:9090` | Internal Concord Clash controller address (proxied by Rust control plane) |
+| `TZ` | `Asia/Shanghai` | Timezone |
 
 | Port | Protocol | Purpose |
 | --- | --- | --- |
@@ -184,26 +182,26 @@ services:
 
 > **SOCKS5 UDP Note**: Concord allocates a dedicated ephemeral UDP relay socket per `UDP ASSOCIATE` session. For heavy SOCKS5 UDP workloads, prefer `network_mode: host`.
 
-### 2. Enable One-Click Preset
+### 2. Enable One-Click Preset & Configure Clients
 
-Log in at `http://<HOST-IP>:8080`, import your subscription in **Profiles**, then click **LAN Shared Proxy** on **Dashboard** or **Overrides** (`allow-lan: true`, `bind-address: "*"`, `mixed-port: 7890`, TUN off).
-
-### 3. Client Setup (assuming host IP `192.168.1.10`)
-
-- **Windows / macOS / iOS / Android**: Set manual HTTP/HTTPS/SOCKS5 proxy to `192.168.1.10`, port `7890`.
-- **Linux / Shell**: `export http_proxy=http://192.168.1.10:7890 https_proxy=http://192.168.1.10:7890 all_proxy=socks5://192.168.1.10:7890`
-- **Docker Containers**: Pass `HTTP_PROXY=http://192.168.1.10:7890`, `HTTPS_PROXY=http://192.168.1.10:7890`, and `NO_PROXY=localhost,127.0.0.1,192.168.0.0/16`.
-- **Security**: Never expose port `7890` directly to the public internet. Configure `authentication` (`user:pass`) or `lan-allowed-ips` under **Overrides → Network & Ports** when sharing across untrusted networks.
+1. Log in at `http://<HOST-IP>:8080`, import your subscription in **Profiles**, then click **LAN Shared Proxy** on **Dashboard** or **Overrides** (`allow-lan: true`, `bind-address: "*"`, `mixed-port: 7890`, TUN forced off).
+2. Configure clients (assuming host IP `192.168.1.10`):
+   - **Windows / macOS / iOS / Android**: Set manual HTTP/HTTPS/SOCKS5 proxy to `192.168.1.10`, port `7890`.
+   - **Linux / Shell**: `export http_proxy=http://192.168.1.10:7890 https_proxy=http://192.168.1.10:7890 all_proxy=socks5://192.168.1.10:7890`
+   - **Docker Containers**: Pass `HTTP_PROXY=http://192.168.1.10:7890`, `HTTPS_PROXY=http://192.168.1.10:7890`, and `NO_PROXY=localhost,127.0.0.1,192.168.0.0/16`.
+   - **Security**: Never expose port `7890` directly to the public internet. Configure `authentication` (`user:pass`) or `lan-allowed-ips` under **Overrides → Network & Ports** when sharing across untrusted networks.
 
 ---
 
-## Scenario 2: Transparent Side-Router Gateway (macvlan + TUN)
+## Scenario 2: Transparent Side-Router Gateway
 
-Ideal for transparent routing of smart TVs, game consoles, phones, and IoT devices using Concord's native Rust TUN stack.
+Ideal for transparent routing of smart TVs, game consoles, phones, and IoT devices using Concord's native Rust TUN stack. Choose the mode that matches your host:
 
-### 1. Deploy with a Single Compose File (Auto-creates macvlan)
+### Option A: NAS / General LAN Host (`macvlan` Dedicated IP, Isolated from Host)
 
-See [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml). No manual `docker network create` is needed — adjust the 3 marked LAN parameters (`ipv4_address`, `parent` NIC, `subnet`/`gateway`) and run `docker compose up -d`:
+Best for NAS appliances or multi-purpose Linux hosts running other services (Tailscale, reverse proxies, media servers): the container gets its own static LAN IP and network namespace without touching the host's port 53 or routing table.
+
+See [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml). Adjust the 3 marked LAN parameters (`ipv4_address`, `parent` NIC, `subnet`/`gateway`) and run `docker compose up -d`:
 
 ```yaml
 services:
@@ -248,7 +246,7 @@ services:
         socat UDP-LISTEN:7890,fork,reuseaddr UDP:concord:7890 &
         exec socat TCP-LISTEN:${CONCORD_WEB_PORT:-8080},fork,reuseaddr TCP:concord:${CONCORD_WEB_PORT:-8080}
     ports:
-      - "3030:${CONCORD_WEB_PORT:-8080}"   # Change left side freely to change host port
+      - "3030:${CONCORD_WEB_PORT:-8080}"
       - "7890:7890/tcp"
       - "7890:7890/udp"
     depends_on:
@@ -257,10 +255,8 @@ services:
       - concord_mgmt
 
 networks:
-  # Prefixed with `a_` so Docker assigns it as eth0 (default route).
-  # Reuse an existing macvlan with `external: true`, or switch to `driver: ipvlan` (ipvlan_mode: l2) if promiscuous mode is unavailable.
   a_concord_lan:
-    driver: macvlan
+    driver: macvlan                   # Switch to ipvlan (ipvlan_mode: l2) if promiscuous mode is blocked
     driver_opts:
       parent: eth0                    # (2) Host physical NIC (e.g. eth0 / kvmbr0)
     ipam:
@@ -269,59 +265,122 @@ networks:
           gateway: 192.168.1.1
   concord_mgmt:
     driver: bridge
-    # Optional: Permanent IPv6 outbound via fixed ULA + Docker NAT66 (survives ISP dynamic
-    # IPv6 prefix rotation so Concord can always reach IPv6-only / IPv4-blocked proxy nodes;
-    # requires Docker `"ipv6": true, "ip6tables": true` + `network.ipv6: true` in Overrides):
-    # enable_ipv6: true
-    # ipam:
-    #   config:
-    #     - subnet: 172.16.86.0/24
-    #       gateway: 172.16.86.1
-    #     - subnet: fd00:16:86::/64
-    #       gateway: fd00:16:86::1
 ```
 
-> **Port Changes**: To change the host port, edit only the left side of `ports:` (e.g. `"9099:8080"`) — `concord-proxy` continues working untouched. If you change `CONCORD_WEB_PORT` (via `.env`) or `mixed-port` (`7890`) in Web UI Overrides, keep the target port in `concord-proxy` in sync.
+> **Port Changes & IPv6 Outbound**: To change the host Web UI port, edit only the left side of `ports:` (e.g. `"9099:8080"`). For permanent IPv6 outbound (fixed ULA + Docker NAT66), uncomment the IPv6 IPAM section under `concord_mgmt` in [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml).
 
-### 2. Apply the Transparent Gateway Preset
+### Option B: Dedicated Soft Router / Side-Router Host (`network_mode: host`)
 
-1. Open `http://<HOST-IP>:3030` (or `http://192.168.1.2:8080` from another LAN device) and import a profile.
-2. Click **Transparent Gateway** in **Dashboard** or **Overrides**. This automatically configures:
-   - Built-in Rust TUN (`concord0`, `auto-route`, `auto-detect-interface`, `strict-route`, `dns-hijack: ["any:53", "tcp://any:53"]`)
-   - Anti-loop `route-exclude-address` for all private, CGNAT, and link-local subnets (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `100.64.0.0/10`, `fc00::/7`, `fe80::/10`)
-   - DNS listener on `0.0.0.0:53` with `fake-ip`, `append-system: false` (prevents Docker's `127.0.0.11` from looping back into Concord's own fake-ip listener), and built-in `fake-ip-filter`
-   - Protocol Sniffer (HTTP / TLS / QUIC)
-3. Point individual client devices' **Gateway** and **DNS** to `192.168.1.2`, or configure your main router's DHCP server to hand out `192.168.1.2` as Gateway & DNS (keeping `192.168.1.2` outside the DHCP pool).
+If your Linux machine is **already your LAN gateway or a dedicated side-router box**, use `network_mode: host` directly — no `macvlan` virtual IP and no `concord-proxy` needed.
 
-### 3. Troubleshooting
+See [`examples/docker-compose.gateway-host.yml`](examples/docker-compose.gateway-host.yml):
 
-- **Host cannot reach `192.168.1.2:8080`**: Standard Linux macvlan host isolation; access the UI from another LAN device or add a host macvlan shim interface.
-- **No external connectivity**: Verify `/dev/net/tun` exists on the host, `NET_ADMIN` + `ip_forward=1` are active, and inspect **Logs → Core Process Output**.
-- **LAN traffic broken**: Ensure your LAN CIDR is listed under **Overrides → TUN → `route-exclude-address`** and `rp_filter=0` is applied.
-- **Home LAN has IPv6 (dialing IPv6 proxy nodes without LAN bypass)**: Decouple outbound from inbound using the **fixed ULA + Docker NAT66** option in `concord_mgmt` above (`enable_ipv6: true`, `fd00:16:86::/64` with Docker `"ipv6": true, "ip6tables": true`) and set `network.ipv6: true` in Overrides — Concord gets permanent IPv6 outbound that automatically tracks your host's dynamic ISP prefix. Meanwhile, keep `dns.ipv6: false` and disable router LAN IPv6 DNS (RDNSS) (or IPv6 on gateway-routed devices) so LAN clients route cleanly via IPv4 Fake-IP while your NAS host keeps native public IPv6.
+```yaml
+services:
+  concord:
+    image: lastnever/concord-client:latest
+    container_name: concord-gateway-host
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+      - NET_BIND_SERVICE
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      TZ: Asia/Shanghai
+      CONCORD_WEB_PORT: "8080"
+      CONCORD_WEB_SECRET: change-me-strong-secret
+    volumes:
+      - ./data:/data
+```
+
+Before starting on the soft router host:
+1. **Enable IPv4 forwarding on the host** (`sysctls` cannot be set on `host`-network containers):
+   ```bash
+   sudo sysctl -w net.ipv4.ip_forward=1
+   echo "net.ipv4.ip_forward = 1" | sudo tee /etc/sysctl.d/99-concord-forward.conf
+   ```
+2. **Avoid port 53 conflicts**: Transparent Gateway binds `0.0.0.0:53`. Check `sudo ss -tulnp | grep ':53 '` and free port 53 if occupied (e.g. set `DNSStubListener=no` in `/etc/systemd/resolved.conf` and restart `systemd-resolved`).
+
+### Apply the Transparent Gateway Preset & Route Clients
+
+1. Open Web UI (Option A: `http://<HOST-IP>:3030` or `http://192.168.1.2:8080`; Option B: `http://<ROUTER-IP>:8080`) and import a profile.
+2. Click **Transparent Gateway** in **Dashboard** or **Overrides** to enable Rust TUN (`concord0`), anti-loop private/CGNAT `route-exclude-address`, port 53 `fake-ip` DNS (`append-system: false` + `fake-ip-filter`), and protocol sniffing.
+3. Point individual clients' **Default Gateway** and **DNS** to the gateway IP, or distribute it via your main router's LAN DHCP (keeping the gateway IP outside the DHCP pool).
+
+### Troubleshooting
+
+- **Host cannot reach macvlan IP**: Expected Linux macvlan isolation; access via `concord-proxy` (`http://<HOST-IP>:3030`) or from another LAN device.
+- **DNS resolves but no external traffic**: Verify `/dev/net/tun`, `NET_ADMIN`, and `net.ipv4.ip_forward=1`, and inspect **Logs → Core Process Output**.
+- **LAN traffic broken**: Ensure your LAN CIDR is included in **Overrides → TUN → `route-exclude-address`** and (for Option A) `rp_filter=0` is set.
+- **IPv6 LAN + IPv6 proxy nodes**: In Option A, enable fixed ULA + Docker NAT66 on `concord_mgmt` with `network.ipv6: true`, while keeping `dns.ipv6: false` and disabling router LAN RDNSS so clients route cleanly over IPv4 Fake-IP while Concord can still dial IPv6 proxy nodes.
 
 ---
 
-## GitHub Actions CI/CD & Docker Hub Secrets
+## Scenario 3: Native Linux Deployment (systemd, No Docker)
 
-- **GHCR** (`ghcr.io/lastnever/concord-client`) publishes automatically using `GITHUB_TOKEN`.
-- **Docker Hub** (`<DOCKERHUB_USERNAME>/concord-client`) activates automatically when both Repository Secrets are configured under **Settings → Secrets and variables → Actions**:
-  - `DOCKERHUB_USERNAME`: Your Docker Hub username
-  - `DOCKERHUB_TOKEN`: Docker Hub Access Token (Read & Write)
+Ideal for lightweight Linux servers, Raspberry Pi, or soft routers without Docker (`x86_64/amd64` and `aarch64/arm64`, `systemd`, glibc ≥ 2.39). Each release tarball bundles `concord-webui`, `concord`, `libconcord_tsnet.so`, and MetaCubeX geodata in a single SHA256-verified archive.
 
----
-
-## Local Development & Building
+### 1. One-Line Install / Upgrade
 
 ```bash
-# Backend tests
-cd backend && go test -v -race ./...
+curl -fsSL https://raw.githubusercontent.com/LastNever/concord-client/main/scripts/install.sh | sudo bash
+```
 
-# Frontend typecheck & build
-cd web && pnpm install && pnpm run build
+Optional flags let you customize port, secret, data directory, or download proxy (re-running upgrades binaries while preserving `/etc/concord-client/env` and `/var/lib/concord-client/`):
 
-# Build Docker image locally
-docker build -t concord:dev .
+```bash
+# Custom port and Web UI secret
+curl -fsSL https://raw.githubusercontent.com/LastNever/concord-client/main/scripts/install.sh | \
+  sudo bash -s -- --port 8080 --secret "your-strong-secret"
+
+# Download through an HTTP/SOCKS5 proxy
+curl -fsSL https://raw.githubusercontent.com/LastNever/concord-client/main/scripts/install.sh | \
+  sudo bash -s -- --proxy http://127.0.0.1:7890
+```
+
+Installed layout (clean & self-contained):
+- Binaries & assets: `/usr/local/bin/concord-webui`, `/usr/local/bin/concord`, `/usr/local/lib/concord-client/`, `/usr/local/share/concord-client/geodata/`
+- Environment config: `/etc/concord-client/env` (mode `600`)
+- Persistent data: `/var/lib/concord-client/` (`state/` and `concord/`)
+- systemd unit: `/etc/systemd/system/concord-client.service`
+
+### 2. Service Management
+
+```bash
+# Check status
+sudo systemctl status concord-client
+
+# Restart / stop
+sudo systemctl restart concord-client
+sudo systemctl stop concord-client
+
+# Follow live logs
+sudo journalctl -u concord-client -f
+
+# Read auto-generated secret (when --secret was not specified)
+sudo cat /var/lib/concord-client/state/web_secret
+
+# Edit configuration and reload
+sudo nano /etc/concord-client/env
+sudo systemctl restart concord-client
+```
+
+### 3. Clean Zero-Residue Uninstall
+
+Stops the service and child processes, removes the systemd unit, binaries, libraries, shared geodata, config, and data directory, then verifies zero leftovers:
+
+```bash
+# Option 1: Installed local command
+sudo concord-client-uninstall
+
+# Keep config & data (/etc/concord-client and /var/lib/concord-client)
+sudo concord-client-uninstall --keep-data
+
+# Option 2: Remote one-liner
+curl -fsSL https://raw.githubusercontent.com/LastNever/concord-client/main/scripts/uninstall.sh | sudo bash
 ```
 
 ---

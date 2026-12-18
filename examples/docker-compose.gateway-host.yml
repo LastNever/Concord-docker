@@ -1,0 +1,42 @@
+# Example: Transparent Gateway on Dedicated Soft Router / Side-Router Host (network_mode: host)
+#
+# Use this when the Linux host itself is ALREADY your LAN gateway or a dedicated side-router
+# mini-PC / soft router (no macvlan virtual IP and no concord-proxy needed).
+#
+# Prerequisites on the host BEFORE starting:
+# 1. Enable IPv4 forwarding on the host (`sysctls:` cannot be set inside host-network containers):
+#      sudo sysctl -w net.ipv4.ip_forward=1
+#      echo "net.ipv4.ip_forward = 1" | sudo tee /etc/sysctl.d/99-concord-forward.conf
+# 2. Free host UDP/TCP port 53 if using Transparent Gateway DNS (:53):
+#      Check with `sudo ss -tulnp | grep ':53 '` (e.g. disable systemd-resolved stub listener
+#      by setting `DNSStubListener=no` in /etc/systemd/resolved.conf).
+# 3. For multi-purpose NAS hosts running public services / Tailscale / DERP, prefer
+#    `examples/docker-compose.gateway.yml` (macvlan isolated network namespace) instead.
+#
+# After starting (`docker compose -f examples/docker-compose.gateway-host.yml up -d`),
+# open http://<ROUTER-IP>:8080, import a profile, and click "Transparent Gateway".
+
+services:
+  concord:
+    image: lastnever/concord-client:latest
+    # image: ghcr.io/lastnever/concord-client:latest
+    container_name: concord-gateway-host
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+      - NET_BIND_SERVICE
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      TZ: Asia/Shanghai
+      CONCORD_WEB_PORT: "8080"
+      CONCORD_WEB_SECRET: change-me-strong-secret
+    volumes:
+      - ./data:/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

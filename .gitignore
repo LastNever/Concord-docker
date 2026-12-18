@@ -2,9 +2,10 @@
 web/node_modules/
 web/dist/
 
-# Backend embedded build artifacts (keep placeholder index.html)
-backend/internal/webui/dist/*
-!backend/internal/webui/dist/index.html
+# Backend Rust build artifacts & embedded frontend dist (keep placeholder index.html)
+backend/target/
+backend/assets/dist/*
+!backend/assets/dist/index.html
 backend/concord-webui
 backend/concord-webui.exe
 
