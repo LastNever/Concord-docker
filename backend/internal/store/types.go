@@ -68,8 +68,13 @@ type DNSOverride struct {
 }
 
 // TUNOverride controls Concord's built-in Rust TUN stack.
+// ForceDisable is a tri-state override: when true, tun.enable is forced to false even
+// if the active profile itself enables TUN (e.g. subscription-bundled desktop configs),
+// which keeps unprivileged containers from failing on "Operation not permitted".
+// Older overrides.json files without this field simply keep the legacy behavior.
 type TUNOverride struct {
 	Enable               bool     `json:"enable"`
+	ForceDisable         bool     `json:"forceDisable,omitempty"`
 	Device               string   `json:"device,omitempty"`
 	AutoRoute            *bool    `json:"autoRoute,omitempty"`
 	AutoRedirect         *bool    `json:"autoRedirect,omitempty"`

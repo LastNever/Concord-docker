@@ -60,6 +60,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       jq \
     && rm -rf /var/lib/apt/lists/*
 
+# Pre-bundle official MetaCubeX geodata so GEOSITE/GEOIP/ASN rules work out of the box
+# in regions where direct GitHub access is blocked (the core would otherwise try to
+# download GeoSite.dat on first reload and time out, rejecting the whole config).
+# Bundled files are copied into /data/concord on boot by concord-webui (never overwriting).
+RUN set -eux; \
+    mkdir -p /usr/share/concord/geodata; \
+    GEODATA_OPTS="-fsSL --retry 5 --retry-delay 2 --retry-all-errors"; \
+    curl ${GEODATA_OPTS} "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/release/geosite.dat" -o /usr/share/concord/geodata/GeoSite.dat; \
+    curl ${GEODATA_OPTS} "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/release/country.mmdb" -o /usr/share/concord/geodata/Country.mmdb; \
+    curl ${GEODATA_OPTS} "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/release/GeoLite2-ASN.mmdb" -o /usr/share/concord/geodata/ASN.mmdb; \
+    test "$(stat -c %s /usr/share/concord/geodata/GeoSite.dat)" -gt 1000000; \
+    test "$(stat -c %s /usr/share/concord/geodata/Country.mmdb)" -gt 1000000; \
+    test "$(stat -c %s /usr/share/concord/geodata/ASN.mmdb)" -gt 100000
+
 # Fetch official concord-net/concord release binary + libconcord_tsnet.so with strict SHA256 verification
 RUN --mount=type=secret,id=github_token \
     set -eux; \

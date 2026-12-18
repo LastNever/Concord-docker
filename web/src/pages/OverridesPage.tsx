@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Code2, Network, Router, Save } from 'lucide-react';
+import { AlertTriangle, Code2, Network, Router, Save } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import type { CheckResult, Overrides } from '../types/api';
 import { useI18n } from '../context/I18nContext';
 import { useToast } from '../context/ToastContext';
 import { useLive } from '../context/LiveContext';
-import { Button, Card, Input, Modal, SegmentedControl, Switch, Textarea } from '../components/ui';
+import { Badge, Button, Card, Input, Modal, SegmentedControl, Switch, Textarea } from '../components/ui';
 import { CheckReportModal } from '../components/CheckReportModal';
 
 type TabKey = 'network' | 'dns' | 'tun' | 'sniffer' | 'rules';
@@ -21,7 +21,8 @@ const arrToLines = (arr?: string[]) => (arr ?? []).join('\n');
 export function OverridesPage() {
   const { t } = useI18n();
   const toast = useToast();
-  const { refreshCore } = useLive();
+  const { coreStatus, refreshCore } = useLive();
+  const tunUnavailable = coreStatus !== null && coreStatus.tunCapable === false;
 
   const [tab, setTab] = useState<TabKey>('network');
   const [ov, setOv] = useState<Overrides | null>(null);
@@ -134,19 +135,38 @@ export function OverridesPage() {
 
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || tunUnavailable}
+            title={tunUnavailable ? coreStatus?.tunIncapableReason || t.dashboard.gatewayUnavailableHint : undefined}
             onClick={() => handlePreset('gateway')}
-            className="fl-tonal p-4 text-left hover:border-emerald-500 transition-colors flex items-center gap-3.5"
+            className={`fl-tonal p-4 text-left transition-colors flex flex-col gap-2.5 ${
+              tunUnavailable ? 'opacity-75 cursor-not-allowed' : 'hover:border-emerald-500'
+            }`}
           >
-            <div className="w-10 h-10 rounded-2xl bg-[var(--bg-surface)] text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-              <Router className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm font-semibold">{t.dashboard.gatewayTitle}</div>
-              <div className="text-xs text-[var(--text-muted)] mt-0.5">
-                {t.dashboard.gatewayDesc}
+            <div className="flex items-center gap-3.5">
+              <div className="w-10 h-10 rounded-2xl bg-[var(--bg-surface)] text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <Router className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold">{t.dashboard.gatewayTitle}</span>
+                  {tunUnavailable && (
+                    <Badge tone="warn">{t.dashboard.gatewayRequiresContainer}</Badge>
+                  )}
+                </div>
+                <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                  {t.dashboard.gatewayDesc}
+                </div>
               </div>
             </div>
+            {tunUnavailable && (
+              <div className="text-xs text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2 flex items-start gap-2 leading-relaxed">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>
+                  {t.dashboard.gatewayUnavailableHint}
+                  {coreStatus?.tunIncapableReason ? ` (${coreStatus.tunIncapableReason})` : ''}
+                </span>
+              </div>
+            )}
           </button>
         </div>
       </Card>
@@ -366,11 +386,55 @@ export function OverridesPage() {
 
       {tab === 'tun' && (
         <Card className="space-y-5">
+          {tunUnavailable && (
+            <div className="text-xs text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl px-4 py-3 flex items-start gap-2.5 leading-relaxed">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <div className="font-semibold">{t.overrides.tunIncapableTitle}</div>
+                <div>{t.overrides.tunIncapableDesc}</div>
+                {coreStatus?.tunIncapableReason && (
+                  <div className="font-mono opacity-90">{coreStatus.tunIncapableReason}</div>
+                )}
+              </div>
+            </div>
+          )}
+
           <div className="flex items-center justify-between pb-4 border-b border-[var(--border-subtle)]">
             <span className="font-semibold text-sm">{t.overrides.enableSection}</span>
             <Switch
               checked={ov.tun.enable}
-              onChange={(enable) => setOv({ ...ov, tun: { ...ov.tun, enable } })}
+              onChange={(enable) =>
+                setOv({
+                  ...ov,
+                  tun: {
+                    ...ov.tun,
+                    enable,
+                    forceDisable: enable ? false : ov.tun.forceDisable,
+                  },
+                })
+              }
+            />
+          </div>
+
+          <div className="fl-tonal px-4 py-3 flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <div className="text-sm font-medium">{t.overrides.tunForceDisable}</div>
+              <div className="text-xs text-[var(--text-muted)] mt-0.5 leading-relaxed">
+                {t.overrides.tunForceDisableDesc}
+              </div>
+            </div>
+            <Switch
+              checked={ov.tun.forceDisable ?? false}
+              onChange={(forceDisable) =>
+                setOv({
+                  ...ov,
+                  tun: {
+                    ...ov.tun,
+                    forceDisable,
+                    enable: forceDisable ? false : ov.tun.enable,
+                  },
+                })
+              }
             />
           </div>
 

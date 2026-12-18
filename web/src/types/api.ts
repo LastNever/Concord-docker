@@ -35,6 +35,8 @@ export interface CoreStatus {
   lastError?: string;
   lastCheck?: CheckResult;
   platform: string;
+  tunCapable?: boolean;
+  tunIncapableReason?: string;
 }
 
 export interface SubscriptionInfo {
@@ -99,6 +101,7 @@ export interface DNSOverride {
 
 export interface TUNOverride {
   enable: boolean;
+  forceDisable?: boolean;
   device?: string;
   autoRoute?: boolean;
   autoRedirect?: boolean;
@@ -214,6 +217,28 @@ export interface ClashProxy {
   fixed?: string;
   alive?: boolean;
   history?: ProxyHistoryItem[];
+  /** Present on nodes delivered via proxy-providers (core field: provider-name). */
+  provider?: string;
+  'provider-name'?: string;
+}
+
+export interface ClashProvidersProxiesResponse {
+  providers: Record<
+    string,
+    {
+      name: string;
+      type: string;
+      vehicleType: string;
+      proxies?: ClashProxy[];
+      updatedAt?: string;
+      subscriptionInfo?: {
+        Upload?: number;
+        Download?: number;
+        Total?: number;
+        Expire?: number;
+      };
+    }
+  >;
 }
 
 export interface ClashProxiesResponse {

@@ -61,8 +61,8 @@
 
 ## Highlights
 
-- **Ultra-Efficient Rust Proxy Core**: Ships the latest official `concord-net/concord` Linux release (strict `SHA256SUMS` verification, including `libconcord_tsnet.so`) on `debian:trixie-slim` for glibc compatibility, supporting built-in Rust TUN, Smart groups, NaiveProxy, VLESS/REALITY, Hysteria2, TUIC, AnyTLS, Snell v6, and more.
-- **Single-Binary Go Control Plane (`concord-webui`)**: Zero-CGO binary embedding the entire React frontend via `//go:embed`. Supervises the `concord` process with start/stop/restart, zero-downtime `SIGHUP` reload, exponential crash backoff, and scheduled subscription auto-updates (bridging Concord's intentional `501` responses on `/restart`, `/upgrade`, and `/ui`).
+- **Ultra-Efficient Rust Proxy Core + Bundled Geodata**: Ships the latest official `concord-net/concord` Linux release (strict `SHA256SUMS` verification, including `libconcord_tsnet.so`) plus pre-bundled `MetaCubeX/meta-rules-dat` (`GeoSite.dat`, `Country.mmdb`, `ASN.mmdb`) provisioned automatically into `/data/concord/` on boot (never overwriting user-updated files), so `GEOSITE`/`GEOIP` subscriptions reload instantly even in restricted networks.
+- **Single-Binary Go Control Plane (`concord-webui`)**: Zero-CGO binary embedding the entire React frontend via `//go:embed`. Supervises `concord` with start/stop/restart, synchronous Clash REST reload (surfacing real core errors instead of swallowing them), `SIGHUP` fallback, exponential crash backoff, scheduled subscription auto-updates, and runtime container TUN/`CAP_NET_ADMIN` detection.
 - **Safe Config Synthesis & `concord -t` Validation**: Merges upstream profiles with network/port, DNS, TUN, Sniffer, prepend/append custom rules, and MITM overrides without mutating the source subscription. Automatically runs `concord -t` before every apply, rolling back cleanly on validation errors and surfacing structured warnings in the UI.
 - **FlClash-Inspired Web UI**: Responsive collapsible sidebar, frosted top status bar, Light/Dark/System themes, and Chinese/English i18n across 9 views: Dashboard, Proxies, Profiles, Overrides, MITM, Connections, Rules (including live `PATCH /rules/disable` toggles & hit counters), Logs, and Settings (backup/restore).
 - **Secure Authentication & Isolated Core Secret**: Supports `CONCORD_WEB_SECRET` (or auto-generates a strong random secret on first boot at `/data/state/web_secret`), HttpOnly HMAC session cookies + Bearer tokens, and proxies `/api/clash/*` (HTTP + WebSocket) while injecting an internal core secret so core credentials never reach the browser.
@@ -90,7 +90,21 @@ flowchart LR
 
 ## Quick Start
 
-### Docker Compose (Recommended)
+### Docker Compose (Recommended — Default LAN Shared Proxy Mode)
+
+> ⚠️ **Important: The two deployment modes require DIFFERENT Docker launch configurations!**
+>
+> The root `docker-compose.yml` uses a **standard bridge network (sharing the host IP)** and is intended **only for Scenario 1 (LAN Shared HTTP/SOCKS5 Proxy)**.  
+> To run **Scenario 2 (Transparent Side-Router Gateway)** where LAN devices point their Gateway/DNS to Concord, you **cannot** simply click a preset inside a default bridge container — you must launch the container with [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml) (`macvlan` static LAN IP + `NET_ADMIN` + `/dev/net/tun` + `ip_forward`).
+
+| Aspect | Scenario 1: LAN Shared Proxy (default `docker-compose.yml`) | Scenario 2: Transparent Gateway (`examples/docker-compose.gateway.yml`) |
+| --- | --- | --- |
+| **Container Network** | Default bridge (or `host`), shares host IP | `macvlan` dedicated static LAN IP (optionally plus a management bridge for host/reverse-proxy UI access) |
+| **Privileges & Devices** | Unprivileged; no `/dev/net/tun` required | Requires `cap_add: [NET_ADMIN, NET_BIND_SERVICE]`, `/dev/net/tun`, and `ip_forward`/`rp_filter` sysctls |
+| **Client Setup** | Manually set HTTP/SOCKS5 proxy to `<HOST-IP>:7890` | Point client **Default Gateway** & **DNS** to `<CONTAINER-IP>` (no client app needed) |
+| **Web UI Preset Effect** | Enables `allow-lan` + `:7890` and **force-disables TUN** (safe with desktop profiles shipping `tun.enable: true`) | Enables built-in Rust TUN + DNS `:53` + `fake-ip` + anti-loop routes (only available in TUN-capable containers) |
+
+> 💡 Web UI presets **only edit Concord's YAML overrides**; they cannot dynamically grant `CAP_NET_ADMIN`, `/dev/net/tun`, or a dedicated LAN IP. When running in a default bridge container, the Web UI automatically detects missing TUN capabilities and disables the Transparent Gateway preset with an explanation.
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/LastNever/Concord-docker/main/docker-compose.yml
@@ -199,7 +213,7 @@ docker network create -d macvlan \
 
 ### 2. Deploy the Gateway Container
 
-See [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml):
+See [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml) (includes an optional dual-network management bridge comment if you also want to reach the Web UI from the host IP or a reverse proxy despite Linux macvlan host isolation):
 
 ```yaml
 services:

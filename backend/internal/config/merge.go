@@ -175,6 +175,14 @@ func applyDNSOverride(root map[string]any, d store.DNSOverride) {
 }
 
 func applyTUNOverride(root map[string]any, t store.TUNOverride) {
+	if t.ForceDisable {
+		// Explicitly disable TUN even when the profile itself enables it
+		// (e.g. desktop subscriptions with tun.enable: true) so unprivileged
+		// containers don't fail on "Operation not permitted".
+		tun := ensureMap(root, "tun")
+		tun["enable"] = false
+		return
+	}
 	if !t.Enable {
 		// If user explicitly disabled TUN override, do not force-enable,
 		// and leave existing profile TUN untouched unless previously forced.
@@ -188,6 +196,8 @@ func applyTUNOverride(root map[string]any, t store.TUNOverride) {
 	if t.AutoRoute != nil {
 		tun["auto-route"] = *t.AutoRoute
 	}
+	// Only write auto-redirect when explicitly requested: older cores may not
+	// support this key and would emit unknown-key warnings otherwise.
 	if t.AutoRedirect != nil {
 		tun["auto-redirect"] = *t.AutoRedirect
 	}
@@ -414,6 +424,9 @@ func PresetOverrides(name string, current store.Overrides) (store.Overrides, boo
 		}
 
 		ov.TUN.Enable = false
+		// Explicitly force TUN off: subscriptions that ship tun.enable: true would
+		// otherwise break unprivileged containers ("Operation not permitted").
+		ov.TUN.ForceDisable = true
 		return ov, true
 
 	case "gateway":
@@ -425,7 +438,6 @@ func PresetOverrides(name string, current store.Overrides) (store.Overrides, boo
 		dnsIPv6 := false
 		useHosts := true
 		autoRoute := true
-		autoRedirect := false
 		autoDetect := true
 		strictRoute := true
 		mtu := 9000
@@ -466,9 +478,10 @@ func PresetOverrides(name string, current store.Overrides) (store.Overrides, boo
 		}
 
 		ov.TUN.Enable = true
+		ov.TUN.ForceDisable = false
 		ov.TUN.Device = "concord0"
 		ov.TUN.AutoRoute = &autoRoute
-		ov.TUN.AutoRedirect = &autoRedirect
+		ov.TUN.AutoRedirect = nil
 		ov.TUN.AutoDetectInterface = &autoDetect
 		ov.TUN.StrictRoute = &strictRoute
 		ov.TUN.MTU = &mtu

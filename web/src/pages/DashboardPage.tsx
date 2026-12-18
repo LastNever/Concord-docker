@@ -77,6 +77,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: PageKey) => v
   };
 
   const currentMode = (clashConfigs?.mode?.toLowerCase() || 'rule') as 'rule' | 'global' | 'direct';
+  const tunUnavailable = coreStatus !== null && coreStatus.tunCapable === false;
 
   return (
     <div className="space-y-5">
@@ -341,27 +342,46 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: PageKey) => v
             </Button>
           </div>
 
-          <div className="fl-tonal p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-[var(--bg-surface)] text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 shadow-xs">
-                <Router className="w-5 h-5" />
+          <div
+            className={`fl-tonal p-4 flex flex-col gap-3 ${tunUnavailable ? 'opacity-85' : ''}`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-[var(--bg-surface)] text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 shadow-xs">
+                  <Router className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-sm">{t.dashboard.gatewayTitle}</span>
+                    {tunUnavailable && (
+                      <Badge tone="warn">{t.dashboard.gatewayRequiresContainer}</Badge>
+                    )}
+                  </div>
+                  <p className="text-xs text-[var(--text-secondary)] mt-0.5 leading-relaxed">
+                    {t.dashboard.gatewayDesc}
+                  </p>
+                </div>
               </div>
-              <div>
-                <div className="font-semibold text-sm">{t.dashboard.gatewayTitle}</div>
-                <p className="text-xs text-[var(--text-secondary)] mt-0.5 leading-relaxed">
-                  {t.dashboard.gatewayDesc}
-                </p>
-              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="shrink-0"
+                disabled={busy !== null || tunUnavailable}
+                title={tunUnavailable ? coreStatus?.tunIncapableReason || t.dashboard.gatewayUnavailableHint : undefined}
+                onClick={() => handleApplyPreset('gateway')}
+              >
+                {t.dashboard.applyNow}
+              </Button>
             </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              className="shrink-0"
-              disabled={busy !== null}
-              onClick={() => handleApplyPreset('gateway')}
-            >
-              {t.dashboard.applyNow}
-            </Button>
+            {tunUnavailable && (
+              <div className="text-xs text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2 flex items-start gap-2 leading-relaxed">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>
+                  {t.dashboard.gatewayUnavailableHint}
+                  {coreStatus?.tunIncapableReason ? ` (${coreStatus.tunIncapableReason})` : ''}
+                </span>
+              </div>
+            )}
           </div>
         </div>
       </Card>

@@ -37,9 +37,11 @@ type Status struct {
 	ActiveProfileID   string             `json:"activeProfileId"`
 	ActiveProfileName string             `json:"activeProfileName"`
 	MemoryRSSBytes    int64              `json:"memoryRssBytes"`
-	LastError         string             `json:"lastError,omitempty"`
-	LastCheck         *store.CheckResult `json:"lastCheck,omitempty"`
-	Platform          string             `json:"platform"`
+	LastError          string             `json:"lastError,omitempty"`
+	LastCheck          *store.CheckResult `json:"lastCheck,omitempty"`
+	Platform           string             `json:"platform"`
+	TUNCapable         bool               `json:"tunCapable"`
+	TUNIncapableReason string             `json:"tunIncapableReason,omitempty"`
 }
 
 // Manager supervises the Concord core binary, configuration synthesis, `concord -t` precheck,
@@ -65,6 +67,9 @@ type Manager struct {
 
 	stopAutoUpdate chan struct{}
 	httpClient     *http.Client
+
+	tunCapable         bool
+	tunIncapableReason string
 }
 
 // NewManager constructs a Concord process manager.
@@ -92,6 +97,7 @@ func NewManager(cfg config.AppConfig, st *store.Store) (*Manager, error) {
 		httpClient:     &http.Client{Timeout: 10 * time.Second},
 	}
 	m.concordVer = m.detectConcordVersion()
+	m.tunCapable, m.tunIncapableReason = detectTUNCapability()
 	return m, nil
 }
 
@@ -159,6 +165,9 @@ func (m *Manager) CheckYAML(ctx context.Context, yamlContent []byte) (*store.Che
 		defer cancel()
 	}
 
+	// Note: `-t` does not accept -d and treats GEOSITE/GEOIP as deferred runtime
+	// loads, so precheck passes without geodata; the running core resolves geodata
+	// from ConcordDir (-d), which ensureGeodata provisions before start/reload.
 	cmd := exec.CommandContext(ctx, m.cfg.ConcordBin, "-t", "-c", tmpPath)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -244,6 +253,10 @@ func (m *Manager) SynthesizeCurrent() ([]byte, error) {
 
 // ApplyAndValidate synthesizes the current config, runs `concord -t`, and writes active-config.yaml.
 func (m *Manager) ApplyAndValidate(ctx context.Context) (*store.CheckResult, error) {
+	// Provision bundled geodata before both validation and reload so GEOSITE/GEOIP/ASN
+	// rules resolve instantly without any external download.
+	m.ensureGeodata()
+
 	merged, err := m.SynthesizeCurrent()
 	if err != nil {
 		return nil, err
@@ -265,8 +278,12 @@ func (m *Manager) ApplyAndValidate(ctx context.Context) (*store.CheckResult, err
 	if err := os.WriteFile(m.activeCfgPath, merged, 0o600); err != nil {
 		return checkRes, fmt.Errorf("write active config: %w", err)
 	}
-	// Also keep a readable copy at /data/concord/config.yaml when Concord is not running yet.
-	_ = os.WriteFile(filepath.Join(m.cfg.ConcordDir, "config.yaml"), merged, 0o600)
+	// Keep a readable copy inside Concord's home directory: the running core only
+	// accepts REST reload paths (PUT /configs) inside -d, so reloadViaREST points
+	// at this file.
+	if err := os.WriteFile(filepath.Join(m.cfg.ConcordDir, "config.yaml"), merged, 0o600); err != nil {
+		return checkRes, fmt.Errorf("write concord-dir config copy: %w", err)
+	}
 
 	return checkRes, nil
 }
@@ -344,7 +361,11 @@ func (m *Manager) Restart(ctx context.Context) (*store.CheckResult, error) {
 	return checkRes, nil
 }
 
-// Reload validates and writes the synthesized config, then sends SIGHUP to Concord (or restarts if not running/unsupported).
+// Reload validates and writes the synthesized config, then hot-reloads Concord.
+// It prefers a synchronous REST call to the core's Clash API (PUT /configs?force=true)
+// so that reload failures — e.g. rejected geodata downloads or provider fetch errors —
+// are surfaced to the caller instead of being swallowed by an async SIGHUP.
+// SIGHUP is only used as a fallback when the REST endpoint is unreachable.
 func (m *Manager) Reload(ctx context.Context) (*store.CheckResult, error) {
 	checkRes, err := m.ApplyAndValidate(ctx)
 	if err != nil {
@@ -361,12 +382,73 @@ func (m *Manager) Reload(ctx context.Context) (*store.CheckResult, error) {
 		return m.Start(ctx)
 	}
 
-	if err := sendReloadSignal(cmd.Process); err != nil {
-		log.Printf("[core] SIGHUP unavailable (%v), restarting concord instead", err)
-		return m.Restart(ctx)
+	if reloadErr := m.reloadViaREST(); reloadErr != nil {
+		if !errors.Is(reloadErr, errRESTUnavailable) {
+			m.setLastError(reloadErr.Error())
+			return checkRes, reloadErr
+		}
+		// REST API unreachable — fall back to SIGHUP (or restart when unsupported).
+		if err := sendReloadSignal(cmd.Process); err != nil {
+			log.Printf("[core] SIGHUP unavailable (%v), restarting concord instead", err)
+			return m.Restart(ctx)
+		}
+		log.Printf("[core] REST reload unavailable, fell back to SIGHUP")
 	}
 	m.setLastError("")
 	return checkRes, nil
+}
+
+// errRESTUnavailable marks the case where the core's external controller could not
+// be reached at all, allowing Reload to fall back to signal-based reloading.
+var errRESTUnavailable = errors.New("concord REST API unavailable")
+
+// isRESTUnavailable reports whether err stems from an unreachable external controller.
+func isRESTUnavailable(err error) bool {
+	return errors.Is(err, errRESTUnavailable)
+}
+
+// reloadViaREST synchronously asks the running core to reload the active config
+// through its Clash-compatible API. The core only accepts config paths inside its
+// own home directory (-d ConcordDir), so we point it at the /data/concord/config.yaml
+// copy that ApplyAndValidate refreshes on every synthesis. A rejected reload carries
+// the core's real error (e.g. "can't download GeoSite.dat: ..."), which is returned
+// verbatim so the Web UI can show the actual cause.
+func (m *Manager) reloadViaREST() error {
+	restPath := filepath.Join(m.cfg.ConcordDir, "config.yaml")
+	endpoint := "http://" + m.cfg.CoreAddr + "/configs?force=true"
+	payload, _ := json.Marshal(map[string]string{"path": restPath})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return fmt.Errorf("%w: %v", errRESTUnavailable, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+m.internalSecret)
+
+	transport := &http.Transport{}
+	client := &http.Client{Timeout: 60 * time.Second, Transport: transport}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("%w: %v", errRESTUnavailable, err)
+	}
+	defer resp.Body.Close()
+	// Release idle connections of the one-shot transport.
+	transport.CloseIdleConnections()
+
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		log.Printf("[core] REST reload accepted (status=%d, path=%s)", resp.StatusCode, restPath)
+		return nil
+	}
+
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 8*1024))
+	msg := strings.TrimSpace(string(body))
+	if msg == "" {
+		msg = fmt.Sprintf("HTTP %d", resp.StatusCode)
+	}
+	return fmt.Errorf("core rejected reload (HTTP %d): %s", resp.StatusCode, msg)
 }
 
 func (m *Manager) spawnLocked() error {
@@ -553,9 +635,11 @@ func (m *Manager) Status() Status {
 		ActiveProfileID:   activeID,
 		ActiveProfileName: activeName,
 		MemoryRSSBytes:    rss,
-		LastError:         lastErr,
-		LastCheck:         lastCheck,
-		Platform:          runtime.GOOS + "/" + runtime.GOARCH,
+		LastError:          lastErr,
+		LastCheck:          lastCheck,
+		Platform:           runtime.GOOS + "/" + runtime.GOARCH,
+		TUNCapable:         m.tunCapable,
+		TUNIncapableReason: m.tunIncapableReason,
 	}
 }
 

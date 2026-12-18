@@ -140,4 +140,112 @@ func TestPresetLanProxy(t *testing.T) {
 	if ov.TUN.Enable {
 		t.Fatalf("lan-proxy should keep TUN disabled")
 	}
+	if !ov.TUN.ForceDisable {
+		t.Fatalf("lan-proxy should set TUN.ForceDisable to override subscription TUN")
+	}
+}
+
+func TestLanProxyForcesTUNOffDespiteProfileTUN(t *testing.T) {
+	// A real-world desktop subscription that ships tun.enable: true.
+	baseYAML := `mixed-port: 7890
+tun:
+  enable: true
+  stack: mixed
+  dns-hijack:
+    - any:53
+rules:
+  - MATCH,DIRECT
+`
+	ov, ok := PresetOverrides("lan-proxy", store.DefaultOverrides())
+	if !ok {
+		t.Fatal("lan-proxy preset missing")
+	}
+
+	out, err := Synthesize(SynthesizeOptions{
+		BaseYAML:           baseYAML,
+		Overrides:          ov,
+		Mitm:               store.DefaultMitmConfig(),
+		ExternalController: "127.0.0.1:9090",
+		InternalSecret:     "sec",
+	})
+	if err != nil {
+		t.Fatalf("Synthesize failed: %v", err)
+	}
+
+	var parsed map[string]any
+	if err := yaml.Unmarshal(out, &parsed); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	tun, ok := parsed["tun"].(map[string]any)
+	if !ok {
+		t.Fatalf("tun section missing: %#v", parsed["tun"])
+	}
+	if tun["enable"] != false {
+		t.Fatalf("tun.enable should be forced to false by lan-proxy preset, got %v", tun["enable"])
+	}
+}
+
+func TestGatewayPresetOmitsAutoRedirect(t *testing.T) {
+	ov, ok := PresetOverrides("gateway", store.DefaultOverrides())
+	if !ok {
+		t.Fatal("gateway preset missing")
+	}
+	if !ov.TUN.Enable {
+		t.Fatal("gateway should enable TUN")
+	}
+	if ov.TUN.AutoRedirect != nil {
+		t.Fatal("gateway preset must not write tun.auto-redirect (unsupported by current core)")
+	}
+
+	baseYAML := `mixed-port: 7890
+rules:
+  - MATCH,DIRECT
+`
+	out, err := Synthesize(SynthesizeOptions{
+		BaseYAML:           baseYAML,
+		Overrides:          ov,
+		Mitm:               store.DefaultMitmConfig(),
+		ExternalController: "127.0.0.1:9090",
+		InternalSecret:     "sec",
+	})
+	if err != nil {
+		t.Fatalf("Synthesize failed: %v", err)
+	}
+	var parsed map[string]any
+	if err := yaml.Unmarshal(out, &parsed); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	tun, ok := parsed["tun"].(map[string]any)
+	if !ok || tun["enable"] != true {
+		t.Fatalf("unexpected tun config: %#v", parsed["tun"])
+	}
+	if _, exists := tun["auto-redirect"]; exists {
+		t.Fatalf("auto-redirect should not appear in synthesized yaml: %#v", tun)
+	}
+}
+
+func TestTUNOverrideExplicitEnableWritesAutoRedirect(t *testing.T) {
+	autoRedirect := true
+	ov := store.DefaultOverrides()
+	ov.TUN.Enable = true
+	ov.TUN.AutoRedirect = &autoRedirect
+
+	out, err := Synthesize(SynthesizeOptions{
+		BaseYAML:           "",
+		Overrides:          ov,
+		Mitm:               store.DefaultMitmConfig(),
+		ExternalController: "127.0.0.1:9090",
+		InternalSecret:     "sec",
+	})
+	if err != nil {
+		t.Fatalf("Synthesize failed: %v", err)
+	}
+	var parsed map[string]any
+	if err := yaml.Unmarshal(out, &parsed); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	tun, ok := parsed["tun"].(map[string]any)
+	if !ok || tun["enable"] != true || tun["auto-redirect"] != true {
+		t.Fatalf("explicit enable should write tun settings incl. auto-redirect: %#v", tun)
+	}
 }

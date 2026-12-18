@@ -39,7 +39,16 @@ services:
     networks:
       concord_lan:
         ipv4_address: 192.168.1.2   # Static gateway IP on your LAN
+      # Optional dual-network management bridge (lets the host / reverse proxy / Tailscale
+      # reach Web UI via host port mapping without hitting Linux macvlan host isolation):
+      # concord_mgmt:
+      #   priority: 10
+    # Uncomment if attaching concord_mgmt above:
+    # ports:
+    #   - "3030:8080"
 
 networks:
   concord_lan:
     external: true
+  # concord_mgmt:
+  #   driver: bridge

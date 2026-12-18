@@ -2,6 +2,7 @@ import type {
   AuthStatus,
   CheckResult,
   ClashConfigs,
+  ClashProvidersProxiesResponse,
   ClashProxiesResponse,
   ClashRulesResponse,
   CoreStatus,
@@ -223,6 +224,10 @@ export const api = {
       body: JSON.stringify(patch),
     }),
   clashProxies: () => request<ClashProxiesResponse>('/api/clash/proxies'),
+  clashProvidersProxies: () =>
+    request<ClashProvidersProxiesResponse>('/api/clash/providers/proxies'),
+  clashUpdateProvider: (name: string) =>
+    request<void>(`/api/clash/providers/proxies/${encodeURIComponent(name)}`, { method: 'PUT' }),
   clashSelectProxy: (group: string, name: string) =>
     request<void>(`/api/clash/proxies/${encodeURIComponent(group)}`, {
       method: 'PUT',

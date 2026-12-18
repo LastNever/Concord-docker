@@ -61,8 +61,8 @@
 
 ## 核心特性
 
-- **极致轻量的 Rust 代理核心**：内置官方 `concord-net/concord` 最新 Release（严格 SHA256 校验，含 `libconcord_tsnet.so`），基于 `debian:trixie-slim` 满足 glibc 依赖，原生支持内置 Rust 用户态 TUN、Smart 策略组、NaiveProxy、VLESS/REALITY、Hysteria2、TUIC、AnyTLS、Snell v6 等协议。
-- **Go 单二进制控制面 (`concord-webui`)**：零 CGO，前端静态资源通过 `//go:embed` 内嵌，接管 Concord 子进程生命周期（启停、重启、`SIGHUP` 零中断热重载、异常崩溃自动指数退避重启），弥补 Concord 原生 `/restart` / `/upgrade` / `/ui` 返回 501 的空白。
+- **极致轻量的 Rust 代理核心 + 预置 Geodata**：内置官方 `concord-net/concord` 最新 Release（严格 SHA256 校验，含 `libconcord_tsnet.so`）以及官方 `MetaCubeX/meta-rules-dat`（`GeoSite.dat`、`Country.mmdb`、`ASN.mmdb`），首次启动自动补齐到 `/data/concord/`（不覆盖已有文件），中国大陆离线/受限网络导入 `GEOSITE`/`GEOIP` 订阅也能秒级生效。
+- **Go 单二进制控制面 (`concord-webui`)**：零 CGO，前端静态资源通过 `//go:embed` 内嵌，接管 Concord 子进程生命周期（启停、重启、同步 REST API 热重载并透传核心错误、`SIGHUP` 回退、异常崩溃自动指数退避重启），自动探测容器 TUN/NET_ADMIN 能力并在 Web UI 清晰提示。
 - **配置合成与 `concord -t` 实时体检**：在不修改原始订阅文件的前提下安全合并网络/端口、DNS、TUN、Sniffer、前后插自定义规则与 MITM 配置；每次应用前自动运行 `concord -t` 预检，校验失败自动回滚，保留结构化警告报告。
 - **仿 FlClash 现代 Web UI**：响应式左侧导航 + 顶部毛玻璃状态条、浅色/深色/跟随系统主题、简体中文/English 双语切换，涵盖仪表盘、代理、配置、覆写、MITM、连接、规则（支持 `PATCH /rules/disable` 单条启停与命中统计）、实时日志与一键备份恢复。
 - **安全隔离鉴权**：支持 `CONCORD_WEB_SECRET`（未设时首次随机生成高强度密码并输出日志）、HttpOnly 签名 Cookie + Bearer Token，并反向代理 `/api/clash/*`（含 WebSocket），自动注入内部 core secret，前端永不暴露核心密钥。
@@ -90,7 +90,21 @@ flowchart LR
 
 ## 快速开始
 
-### 方式一：Docker Compose（推荐）
+### 方式一：Docker Compose（推荐 · 默认局域网共享代理模式）
+
+> ⚠️ **部署前必看：两种模式的 Docker 启动方式完全不同！**
+>
+> 根目录的 `docker-compose.yml` 采用**普通桥接模式（共享宿主机 IP）**，仅用于**局域网共享 HTTP/SOCKS5 代理（场景一）**。  
+> 如果你想做**旁路由 / 透明网关（场景二）**（让设备只改网关/DNS 为容器 IP 即可透明分流），**不能**直接用默认桥接容器在 Web UI 里点切换——必须使用 [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml) 以 `macvlan` 独立局域网 IP + `NET_ADMIN` + `/dev/net/tun` + `ip_forward` 重新启动容器。
+
+| 对比项 | 场景一：局域网共享代理（默认 `docker-compose.yml`） | 场景二：旁路由透明网关（`examples/docker-compose.gateway.yml`） |
+| --- | --- | --- |
+| **容器网络** | 默认 bridge（或 `host`），与宿主机共享 IP | `macvlan` 独立局域网静态 IP（可选挂第二张管理 bridge 供宿主机/反代访问 Web UI） |
+| **容器权限与设备** | 无需特权、无需 `/dev/net/tun` | 必须 `cap_add: [NET_ADMIN, NET_BIND_SERVICE]` + `/dev/net/tun` + `ip_forward/rp_filter` |
+| **终端配置方式** | 在设备/软件里手动填写 HTTP/SOCKS5 代理 `<宿主机IP>:7890` | 设备将**默认网关**和 **DNS** 指向 `<容器独立IP>`，无需安装或配置代理客户端 |
+| **Web UI 预设作用** | 开启 `allow-lan` + `7890` 并**强制关闭 TUN**（兼容自带 `tun.enable: true` 的通用订阅） | 启用内置 Rust TUN + DNS `:53` + `fake-ip` + 防环路路由（仅在具备 TUN 权限的容器中可用） |
+
+> 💡 Web UI 中的「一键网络场景」**仅修改 Concord 配置文件覆写，无法动态授予容器 `NET_ADMIN`、`/dev/net/tun` 或独立局域网 IP**。若以默认桥接方式启动，Web UI 会自动检测环境并禁用「旁路由透明网关」预设，避免误点导致核心报错。
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/LastNever/Concord-docker/main/docker-compose.yml
@@ -253,6 +267,9 @@ networks:
   concord_lan:
     external: true
 ```
+
+> **NAS 进阶技巧（双网卡：macvlan 透明网关 + bridge 管理端口）**：  
+> 由于 Linux `macvlan` 隔离机制，宿主机本身无法直接访问 `192.168.1.2:8080`。如果你在极空间 / 群晖 / Unraid 上希望**同时**拥有独立旁路由 IP，又能通过宿主机 IP（如 `http://<NAS-IP>:3030`）、Lucky 反向代理或 Tailscale 访问 Web UI，可在 `examples/docker-compose.gateway.yml` 中额外挂载一个本地 `bridge` 网络并映射 `3030:8080`（文件内已提供注释模板）。注意确保 `concord_lan` 作为容器的默认路由出口。
 
 ### 3. 在 Web UI 一键应用「旁路由透明网关」预设
 
