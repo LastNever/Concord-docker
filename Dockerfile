@@ -30,11 +30,11 @@ RUN set -eux; \
       apt-get update; \
       case "${TARGETARCH}" in \
         arm64) \
-          apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu; \
+          apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross; \
           rustup target add aarch64-unknown-linux-gnu; \
           ;; \
         amd64) \
-          apt-get install -y --no-install-recommends gcc-x86-64-linux-gnu; \
+          apt-get install -y --no-install-recommends gcc-x86-64-linux-gnu libc6-dev-amd64-cross; \
           rustup target add x86_64-unknown-linux-gnu; \
           ;; \
         *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
@@ -58,8 +58,10 @@ RUN mkdir -p src assets/dist && \
     else \
       export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc; \
       export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc; \
+      export AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar; \
       export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc; \
       export CC_x86_64_unknown_linux_gnu=x86_64-linux-gnu-gcc; \
+      export AR_x86_64_unknown_linux_gnu=x86_64-linux-gnu-ar; \
       cargo build --release --locked --target "${RUST_TARGET}"; \
     fi && \
     rm -rf src
@@ -83,8 +85,10 @@ RUN set -eux; \
     else \
       export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc; \
       export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc; \
+      export AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar; \
       export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc; \
       export CC_x86_64_unknown_linux_gnu=x86_64-linux-gnu-gcc; \
+      export AR_x86_64_unknown_linux_gnu=x86_64-linux-gnu-ar; \
       APP_VERSION="${APP_VERSION}" cargo build --release --locked --target "${RUST_TARGET}"; \
       cp "target/${RUST_TARGET}/release/concord-webui" /out/concord-webui; \
     fi
