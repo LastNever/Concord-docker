@@ -1,20 +1,20 @@
 <div align="center">
-  <img src="docs/logo.svg" alt="Concord Docker" width="420" />
-  <p><strong>开箱即用的单镜像全功能 Concord Docker 方案</strong></p>
+  <img src="docs/logo.svg" alt="concord-client" width="420" />
+  <p><strong>专为无图形界面的 Linux 服务器、NAS 与软路由打造的 Concord Docker 客户端</strong></p>
   <p>Rust 高性能 Clash 兼容内核 <a href="https://github.com/concord-net/concord">concord-net/concord</a> · Go 单二进制控制面 · 仿 FlClash 现代 Web UI</p>
 
   <p>
-    <a href="https://github.com/LastNever/Concord-docker/actions/workflows/ci.yml">
-      <img src="https://github.com/LastNever/Concord-docker/actions/workflows/ci.yml/badge.svg" alt="CI" />
+    <a href="https://github.com/LastNever/concord-client/actions/workflows/ci.yml">
+      <img src="https://github.com/LastNever/concord-client/actions/workflows/ci.yml/badge.svg" alt="CI" />
     </a>
-    <a href="https://github.com/LastNever/Concord-docker/actions/workflows/docker-publish.yml">
-      <img src="https://github.com/LastNever/Concord-docker/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish" />
+    <a href="https://github.com/LastNever/concord-client/actions/workflows/docker-publish.yml">
+      <img src="https://github.com/LastNever/concord-client/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish" />
     </a>
-    <a href="https://hub.docker.com/r/lastnever/concord">
-      <img src="https://img.shields.io/docker/v/lastnever/concord?sort=semver&label=Docker%20Hub&logo=docker&color=2496ED" alt="Docker Hub" />
+    <a href="https://hub.docker.com/r/lastnever/concord-client">
+      <img src="https://img.shields.io/docker/v/lastnever/concord-client?sort=semver&label=Docker%20Hub&logo=docker&color=2496ED" alt="Docker Hub" />
     </a>
-    <a href="https://github.com/LastNever/Concord-docker/pkgs/container/concord">
-      <img src="https://img.shields.io/badge/GHCR-ghcr.io%2Flastnever%2Fconcord-4F6BED?logo=github" alt="GHCR" />
+    <a href="https://github.com/LastNever/concord-client/pkgs/container/concord-client">
+      <img src="https://img.shields.io/badge/GHCR-ghcr.io%2Flastnever%2Fconcord--client-4F6BED?logo=github" alt="GHCR" />
     </a>
     <img src="https://img.shields.io/badge/Arch-amd64%20%7C%20arm64-10B981" alt="Multi-Arch" />
     <a href="https://github.com/concord-net/concord/releases">
@@ -31,6 +31,10 @@
 </div>
 
 ---
+
+> **项目定位与客户端选择建议**
+> - **适用场景**：`concord-client` 专为**无图形界面的 Linux 服务器、NAS（极空间 / 群晖 / 飞牛 / Unraid）、软路由及家庭实验室**设计，通过单容器 + Web UI 提供完整的代理与透明旁路由能力。
+> - **桌面与移动端**：Windows、macOS、Linux 桌面系统及 Android 手机，请优先使用 Concord 官方配套图形客户端 **[FlClash (`concord-net/FlClash`)](https://github.com/concord-net/FlClash)**，具备原生系统代理、托盘与移动 VPN 集成体验。
 
 ## 界面预览
 
@@ -77,7 +81,7 @@ flowchart LR
     Browser["浏览器 / 手机 Web UI"] -->|HTTP & WS :8080<br/>Cookie / Bearer Auth| Control["Go 控制面<br/>concord-webui"]
     LAN["局域网设备 / 网关流量"] -->|HTTP/SOCKS5 :7890<br/>或 TUN + DNS :53| Core["Concord Rust 核心<br/>concord run"]
 
-    subgraph Container["单容器 Concord Docker (debian:trixie-slim)"]
+    subgraph Container["单容器 concord-client (debian:trixie-slim)"]
         Control -->|embed SPA| UI["React FlClash UI"]
         Control -->|"/api/clash/* 反代<br/>自动注入内部 Secret"| Core
         Control -->|"concord -t 预检<br/>SIGHUP 热重载"| Core
@@ -107,7 +111,7 @@ flowchart LR
 > 💡 Web UI 中的「一键网络场景」**仅修改 Concord 配置文件覆写，无法动态授予容器 `NET_ADMIN`、`/dev/net/tun` 或独立局域网 IP**。若以默认桥接方式启动，Web UI 会自动检测环境并禁用「旁路由透明网关」预设，避免误点导致核心报错。
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/LastNever/Concord-docker/main/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/LastNever/concord-client/main/docker-compose.yml
 # 编辑 docker-compose.yml 设置 CONCORD_WEB_SECRET
 docker compose up -d
 ```
@@ -126,12 +130,12 @@ docker run -d \
   -e TZ=Asia/Shanghai \
   -e CONCORD_WEB_SECRET=change-me-strong-secret \
   -v $(pwd)/data:/data \
-  lastnever/concord:latest
+  lastnever/concord-client:latest
 ```
 
 > **镜像地址（完全同步，任选其一）：**
-> - Docker Hub：`lastnever/concord:latest`
-> - GitHub Container Registry：`ghcr.io/lastnever/concord:latest`
+> - Docker Hub：`lastnever/concord-client:latest`
+> - GitHub Container Registry：`ghcr.io/lastnever/concord-client:latest`
 
 ---
 
@@ -176,7 +180,7 @@ docker run -d \
 ```yaml
 services:
   concord:
-    image: lastnever/concord:latest
+    image: lastnever/concord-client:latest
     container_name: concord-lan-proxy
     restart: unless-stopped
     ports:
@@ -225,7 +229,7 @@ services:
 ```yaml
 services:
   concord:
-    image: lastnever/concord:latest
+    image: lastnever/concord-client:latest
     container_name: concord-gateway
     restart: unless-stopped
     cap_add:
@@ -310,7 +314,8 @@ networks:
 | **宿主机自身无法访问 `192.168.1.2:8080`** | Linux macvlan 的默认安全隔离特性不允许宿主机直接与同网卡 macvlan 容器互通。可从局域网**其他设备**访问，或在宿主机创建一条 macvlan shim 辅助接口路由。 |
 | **接入网关后能解析域名但无法访问外网** | 检查宿主机是否已加载 `tun` 内核模块（`ls -l /dev/net/tun`），以及容器是否配置了 `cap_add: [NET_ADMIN]` 和 `net.ipv4.ip_forward=1`。可在 Web UI **实时日志 → 查看容器进程标准输出** 确认 TUN 设备是否成功创建。 |
 | **部分局域网设备访问内网 NAS 变慢或不通** | 检查 **覆写策略 → TUN → `route-exclude-address`** 是否包含你的局域网 CIDR（如 `192.168.1.0/24`），并确认 `rp_filter=0` 已在 `sysctls` 生效。 |
-| **53 端口被占用** | 使用 macvlan 时容器拥有独立网络命名空间，不会与宿主机的 `systemd-resolved` 冲突；若使用 `network_mode: host`，请先关闭宿主机 53 端口监听或将 DNS 改为 `0.0.0.0:1053`。 |
+| **53 端口被占用** | 使用 macvlan 时容器拥有独立网络命名空间，不会与宿主机的 `systemd-resolved` 冲突；若使用 `network_mode: host`，请先关闭宿主机 53 端口监听或将 DNS 改为 `<宿主机IP>:53`（注：主力 NAS 如运行公网服务/DERP/Tailscale，不建议使用 `host` 模式跑 TUN）。 |
+| **家里有公网 IPv6，接入旁路由后访问外网变慢或绕过分流** | 主路由广播 IPv6 RA / IPv6 DNS（RDNSS）时，客户端可能绕过 IPv4 旁路由直接走主路由 IPv6 出网或直连运营商 IPv6 DNS。<br/>• **推荐做法**：关闭主路由 LAN 侧的 IPv6 DNS 广播（或仅在接入旁路由的终端关闭 IPv6），让 Concord（默认 `dns.ipv6: false`）只返回 IPv4 Fake-IP，实现 100% 干净分流；同时 NAS 宿主机和其他未改网关的设备依然保留原生公网 IPv6（PT/DDNS 不受影响）。<br/>• 如确需透明网关转发 IPv6，需给 `macvlan` 配置静态 IPv6 子网并在覆写中开启 `ipv6` / `dns.ipv6`（注意家宽动态 IPv6 前缀变更会导致静态配置失效）。 |
 
 ---
 
@@ -322,8 +327,8 @@ networks:
 
 ### 配置 Docker Hub 自动推送（可选）
 
-GHCR (`ghcr.io/lastnever/concord`) 使用仓库内置 `GITHUB_TOKEN` **开箱自动推送**，无需额外配置。  
-如需同时推送到 Docker Hub (`<DOCKERHUB_USERNAME>/concord`)，请在仓库的 **Settings → Secrets and variables → Actions → Repository secrets** 中添加：
+GHCR (`ghcr.io/lastnever/concord-client`) 使用仓库内置 `GITHUB_TOKEN` **开箱自动推送**，无需额外配置。  
+如需同时推送到 Docker Hub (`<DOCKERHUB_USERNAME>/concord-client`)，请在仓库的 **Settings → Secrets and variables → Actions → Repository secrets** 中添加：
 
 | Secret 名称 | 说明 |
 | --- | --- |

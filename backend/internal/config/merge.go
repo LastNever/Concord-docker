@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/LastNever/Concord-docker/backend/internal/store"
+	"github.com/LastNever/concord-client/backend/internal/store"
 	"gopkg.in/yaml.v3"
 )
 

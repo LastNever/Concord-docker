@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LastNever/Concord-docker/backend/internal/store"
+	"github.com/LastNever/concord-client/backend/internal/store"
 )
 
 func (s *Server) handleGetMitm(w http.ResponseWriter, _ *http.Request) {

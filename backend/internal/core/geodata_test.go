@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/LastNever/Concord-docker/backend/internal/config"
+	"github.com/LastNever/concord-client/backend/internal/config"
 )
 
 // swapBundledGeodataDir redirects the package-level bundled geodata dir for the

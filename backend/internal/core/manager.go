@@ -19,9 +19,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/LastNever/Concord-docker/backend/internal/auth"
-	"github.com/LastNever/Concord-docker/backend/internal/config"
-	"github.com/LastNever/Concord-docker/backend/internal/store"
+	"github.com/LastNever/concord-client/backend/internal/auth"
+	"github.com/LastNever/concord-client/backend/internal/config"
+	"github.com/LastNever/concord-client/backend/internal/store"
 )
 
 // Status represents the live state of the managed Concord process.

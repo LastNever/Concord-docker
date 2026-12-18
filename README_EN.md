@@ -1,20 +1,20 @@
 <div align="center">
-  <img src="docs/logo.svg" alt="Concord Docker" width="420" />
-  <p><strong>All-in-One Single-Image Docker Distribution for Concord</strong></p>
+  <img src="docs/logo.svg" alt="concord-client" width="420" />
+  <p><strong>Headless Docker &amp; Web UI Client for Concord — Built for Servers, NAS &amp; Soft Routers</strong></p>
   <p>High-performance Rust Clash-compatible core <a href="https://github.com/concord-net/concord">concord-net/concord</a> · Go Control Plane · FlClash-Inspired Web UI</p>
 
   <p>
-    <a href="https://github.com/LastNever/Concord-docker/actions/workflows/ci.yml">
-      <img src="https://github.com/LastNever/Concord-docker/actions/workflows/ci.yml/badge.svg" alt="CI" />
+    <a href="https://github.com/LastNever/concord-client/actions/workflows/ci.yml">
+      <img src="https://github.com/LastNever/concord-client/actions/workflows/ci.yml/badge.svg" alt="CI" />
     </a>
-    <a href="https://github.com/LastNever/Concord-docker/actions/workflows/docker-publish.yml">
-      <img src="https://github.com/LastNever/Concord-docker/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish" />
+    <a href="https://github.com/LastNever/concord-client/actions/workflows/docker-publish.yml">
+      <img src="https://github.com/LastNever/concord-client/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish" />
     </a>
-    <a href="https://hub.docker.com/r/lastnever/concord">
-      <img src="https://img.shields.io/docker/v/lastnever/concord?sort=semver&label=Docker%20Hub&logo=docker&color=2496ED" alt="Docker Hub" />
+    <a href="https://hub.docker.com/r/lastnever/concord-client">
+      <img src="https://img.shields.io/docker/v/lastnever/concord-client?sort=semver&label=Docker%20Hub&logo=docker&color=2496ED" alt="Docker Hub" />
     </a>
-    <a href="https://github.com/LastNever/Concord-docker/pkgs/container/concord">
-      <img src="https://img.shields.io/badge/GHCR-ghcr.io%2Flastnever%2Fconcord-4F6BED?logo=github" alt="GHCR" />
+    <a href="https://github.com/LastNever/concord-client/pkgs/container/concord-client">
+      <img src="https://img.shields.io/badge/GHCR-ghcr.io%2Flastnever%2Fconcord--client-4F6BED?logo=github" alt="GHCR" />
     </a>
     <img src="https://img.shields.io/badge/Arch-amd64%20%7C%20arm64-10B981" alt="Multi-Arch" />
     <a href="https://github.com/concord-net/concord/releases">
@@ -31,6 +31,10 @@
 </div>
 
 ---
+
+> **Target Use Cases & Desktop Recommendation**
+> - **Built for Headless Environments**: `concord-client` is tailored for **headless Linux servers, NAS appliances (ZSpace, Synology, Unraid, TrueNAS), soft routers, and homelabs**, delivering a single-container proxy and transparent gateway managed via a modern Web UI.
+> - **Desktop & Mobile OS**: On Windows, macOS, desktop Linux, and Android, please use the official companion GUI client **[FlClash (`concord-net/FlClash`)](https://github.com/concord-net/FlClash)** for native desktop/mobile integration.
 
 ## Screenshots
 
@@ -77,7 +81,7 @@ flowchart LR
     Browser["Browser / Mobile Web UI"] -->|HTTP & WS :8080<br/>Cookie / Bearer Auth| Control["Go Control Plane<br/>concord-webui"]
     LAN["LAN Clients / Gateway Traffic"] -->|HTTP/SOCKS5 :7890<br/>or TUN + DNS :53| Core["Concord Rust Core<br/>concord run"]
 
-    subgraph Container["All-in-One Concord Container (debian:trixie-slim)"]
+    subgraph Container["All-in-One concord-client Container (debian:trixie-slim)"]
         Control -->|embedded SPA| UI["React FlClash UI"]
         Control -->|"/api/clash/* Reverse Proxy<br/>Injects Internal Secret"| Core
         Control -->|"concord -t Precheck<br/>SIGHUP Hot Reload"| Core
@@ -107,7 +111,7 @@ flowchart LR
 > 💡 Web UI presets **only edit Concord's YAML overrides**; they cannot dynamically grant `CAP_NET_ADMIN`, `/dev/net/tun`, or a dedicated LAN IP. When running in a default bridge container, the Web UI automatically detects missing TUN capabilities and disables the Transparent Gateway preset with an explanation.
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/LastNever/Concord-docker/main/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/LastNever/concord-client/main/docker-compose.yml
 # Edit CONCORD_WEB_SECRET in docker-compose.yml
 docker compose up -d
 ```
@@ -126,12 +130,12 @@ docker run -d \
   -e TZ=UTC \
   -e CONCORD_WEB_SECRET=change-me-strong-secret \
   -v $(pwd)/data:/data \
-  lastnever/concord:latest
+  lastnever/concord-client:latest
 ```
 
 > **Container Registries:**
-> - Docker Hub: `lastnever/concord:latest`
-> - GHCR: `ghcr.io/lastnever/concord:latest`
+> - Docker Hub: `lastnever/concord-client:latest`
+> - GHCR: `ghcr.io/lastnever/concord-client:latest`
 
 ---
 
@@ -165,7 +169,7 @@ See [`examples/docker-compose.lan-proxy.yml`](examples/docker-compose.lan-proxy.
 ```yaml
 services:
   concord:
-    image: lastnever/concord:latest
+    image: lastnever/concord-client:latest
     container_name: concord-lan-proxy
     restart: unless-stopped
     ports:
@@ -204,7 +208,7 @@ See [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml)
 ```yaml
 services:
   concord:
-    image: lastnever/concord:latest
+    image: lastnever/concord-client:latest
     container_name: concord-gateway
     restart: unless-stopped
     cap_add:
@@ -284,13 +288,14 @@ networks:
 - **Host cannot reach `192.168.1.2:8080`**: Standard Linux macvlan host isolation; access the UI from another LAN device or add a host macvlan shim interface.
 - **No external connectivity**: Verify `/dev/net/tun` exists on the host, `NET_ADMIN` + `ip_forward=1` are active, and inspect **Logs → Core Process Output**.
 - **LAN traffic broken**: Ensure your LAN CIDR is listed under **Overrides → TUN → `route-exclude-address`** and `rp_filter=0` is applied.
+- **Home LAN has IPv6 (bypass / slowness)**: If your main router advertises IPv6 RA + IPv6 DNS (RDNSS), dual-stack clients pointing their IPv4 gateway to Concord may bypass Concord over IPv6. The cleanest homelab setup is disabling router LAN IPv6 DNS (RDNSS) — or disabling IPv6 on gateway-routed devices — so Concord (`dns.ipv6: false`) returns IPv4 Fake-IP cleanly while your NAS host and other non-gateway devices keep native public IPv6. (Dual-stack IPv6 transparent routing via Docker `macvlan` requires static IPv6 subnet config, which breaks when residential ISPs rotate dynamic prefixes.)
 
 ---
 
 ## GitHub Actions CI/CD & Docker Hub Secrets
 
-- **GHCR** (`ghcr.io/lastnever/concord`) publishes automatically using `GITHUB_TOKEN`.
-- **Docker Hub** (`<DOCKERHUB_USERNAME>/concord`) activates automatically when both Repository Secrets are configured under **Settings → Secrets and variables → Actions**:
+- **GHCR** (`ghcr.io/lastnever/concord-client`) publishes automatically using `GITHUB_TOKEN`.
+- **Docker Hub** (`<DOCKERHUB_USERNAME>/concord-client`) activates automatically when both Repository Secrets are configured under **Settings → Secrets and variables → Actions**:
   - `DOCKERHUB_USERNAME`: Your Docker Hub username
   - `DOCKERHUB_TOKEN`: Docker Hub Access Token (Read & Write)
 

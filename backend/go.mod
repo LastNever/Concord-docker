@@ -1,4 +1,4 @@
-module github.com/LastNever/Concord-docker/backend
+module github.com/LastNever/concord-client/backend
 
 go 1.24.0
 

@@ -3,8 +3,8 @@ package server
 import (
 	"net/http"
 
-	"github.com/LastNever/Concord-docker/backend/internal/config"
-	"github.com/LastNever/Concord-docker/backend/internal/store"
+	"github.com/LastNever/concord-client/backend/internal/config"
+	"github.com/LastNever/concord-client/backend/internal/store"
 )
 
 func (s *Server) handleGetOverrides(w http.ResponseWriter, _ *http.Request) {

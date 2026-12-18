@@ -41,7 +41,7 @@ jobs:
           if [ -n "${INPUT_VER}" ] && [ "${INPUT_VER}" != "latest" ]; then
             RAW_TAG="${INPUT_VER}"
           else
-            RAW_TAG="$(curl -fsSL -H "User-Agent: Concord-Docker-CI" \
+            RAW_TAG="$(curl -fsSL -H "User-Agent: concord-client-CI" \
               -H "Authorization: Bearer ${GH_TOKEN}" \
               https://api.github.com/repos/concord-net/concord/releases/latest | jq -r '.tag_name')"
           fi
@@ -61,7 +61,7 @@ jobs:
             exit 0
           fi
           # On scheduled runs, only build when upstream released a Concord tag not yet on GHCR.
-          if docker manifest inspect "ghcr.io/lastnever/concord:${CONCORD_TAG}" >/dev/null 2>&1; then
+          if docker manifest inspect "ghcr.io/lastnever/concord-client:${CONCORD_TAG}" >/dev/null 2>&1; then
             echo "GHCR already has tag ${CONCORD_TAG}; skipping scheduled rebuild."
             echo "should_build=false" >> "$GITHUB_OUTPUT"
           else
@@ -91,7 +91,7 @@ jobs:
         run: |
           if [ -n "${DH_USER}" ] && [ -n "${DH_TOKEN}" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
-            echo "Docker Hub push enabled for ${DH_USER}/concord"
+            echo "Docker Hub push enabled for ${DH_USER}/concord-client"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             echo "Docker Hub secrets not configured; pushing to GHCR only."
@@ -142,10 +142,10 @@ jobs:
             fi
           }
 
-          add_repo_tags "ghcr.io/lastnever/concord"
+          add_repo_tags "ghcr.io/lastnever/concord-client"
           if [ "${DH_ENABLED}" = "true" ]; then
             DH_LOWER="$(printf '%s' "${DH_USER}" | tr '[:upper:]' '[:lower:]')"
-            add_repo_tags "${DH_LOWER}/concord"
+            add_repo_tags "${DH_LOWER}/concord-client"
           fi
 
           {

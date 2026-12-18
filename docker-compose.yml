@@ -1,8 +1,8 @@
 services:
   concord:
-    image: lastnever/concord:latest
+    image: lastnever/concord-client:latest
     # GHCR mirror:
-    # image: ghcr.io/lastnever/concord:latest
+    # image: ghcr.io/lastnever/concord-client:latest
     container_name: concord
     restart: unless-stopped
     ports:

@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/LastNever/Concord-docker/backend/internal/auth"
-	"github.com/LastNever/Concord-docker/backend/internal/config"
-	"github.com/LastNever/Concord-docker/backend/internal/core"
-	"github.com/LastNever/Concord-docker/backend/internal/store"
+	"github.com/LastNever/concord-client/backend/internal/auth"
+	"github.com/LastNever/concord-client/backend/internal/config"
+	"github.com/LastNever/concord-client/backend/internal/core"
+	"github.com/LastNever/concord-client/backend/internal/store"
 )
 
 func newTestServer(t *testing.T, clashBackendAddr string) (*Server, *auth.Manager) {

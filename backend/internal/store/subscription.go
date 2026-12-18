@@ -35,7 +35,7 @@ func FetchSubscription(ctx context.Context, rawURL string, client *http.Client) 
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "clash-verge/v2.0.0 Concord-Docker/1.0")
+	req.Header.Set("User-Agent", "clash-verge/v2.0.0 concord-client/1.0")
 	req.Header.Set("Accept", "application/yaml, text/yaml, text/plain, */*")
 
 	resp, err := client.Do(req)

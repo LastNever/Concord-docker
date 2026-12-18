@@ -44,9 +44,9 @@ ARG TARGETARCH
 ARG CONCORD_VERSION=latest
 ARG APP_VERSION=dev
 
-LABEL org.opencontainers.image.title="Concord" \
-      org.opencontainers.image.description="All-in-one Concord Rust proxy core with FlClash-inspired Web UI & Go control plane" \
-      org.opencontainers.image.source="https://github.com/LastNever/Concord-docker" \
+LABEL org.opencontainers.image.title="concord-client" \
+      org.opencontainers.image.description="Headless Docker & Web UI client for Concord — built for Linux servers, NAS, and soft routers" \
+      org.opencontainers.image.source="https://github.com/LastNever/concord-client" \
       org.opencontainers.image.licenses="GPL-3.0-or-later" \
       org.opencontainers.image.version="${APP_VERSION}"
 
@@ -95,9 +95,9 @@ RUN --mount=type=secret,id=github_token \
     TMP_DIR="$(mktemp -d)"; \
     CURL_OPTS="-fsSL --retry 5 --retry-delay 2 --retry-all-errors"; \
     if [ -n "${AUTH_HEADER}" ]; then \
-      curl ${CURL_OPTS} -H "User-Agent: Concord-Docker" -H "${AUTH_HEADER}" "${API_URL}" -o "${TMP_DIR}/release.json"; \
+      curl ${CURL_OPTS} -H "User-Agent: concord-client" -H "${AUTH_HEADER}" "${API_URL}" -o "${TMP_DIR}/release.json"; \
     else \
-      curl ${CURL_OPTS} -H "User-Agent: Concord-Docker" "${API_URL}" -o "${TMP_DIR}/release.json"; \
+      curl ${CURL_OPTS} -H "User-Agent: concord-client" "${API_URL}" -o "${TMP_DIR}/release.json"; \
     fi; \
     TAG_NAME="$(jq -r '.tag_name' "${TMP_DIR}/release.json")"; \
     ASSET_NAME="$(jq -r --arg s "-${RUST_ARCH}-unknown-linux-gnu.tar.gz" '.assets[] | select(.name | endswith($s)) | .name' "${TMP_DIR}/release.json" | head -n1)"; \

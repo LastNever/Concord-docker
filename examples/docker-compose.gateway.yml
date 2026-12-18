@@ -15,8 +15,8 @@
 
 services:
   concord:
-    image: lastnever/concord:latest
-    # image: ghcr.io/lastnever/concord:latest
+    image: lastnever/concord-client:latest
+    # image: ghcr.io/lastnever/concord-client:latest
     container_name: concord-gateway
     restart: unless-stopped
     cap_add:

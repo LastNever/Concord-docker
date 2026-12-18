@@ -7,10 +7,10 @@ import (
 	"path"
 	"strings"
 
-	"github.com/LastNever/Concord-docker/backend/internal/auth"
-	"github.com/LastNever/Concord-docker/backend/internal/core"
-	"github.com/LastNever/Concord-docker/backend/internal/store"
-	"github.com/LastNever/Concord-docker/backend/internal/webui"
+	"github.com/LastNever/concord-client/backend/internal/auth"
+	"github.com/LastNever/concord-client/backend/internal/core"
+	"github.com/LastNever/concord-client/backend/internal/store"
+	"github.com/LastNever/concord-client/backend/internal/webui"
 )
 
 // Server wires all HTTP API endpoints, Clash reverse proxy, auth middleware, and embedded SPA assets.
