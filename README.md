@@ -274,7 +274,7 @@ networks:
 
 > **端口修改与 IPv6 出口提示**：
 > - 如需更改宿主机访问端口，**只改 `ports:` 左侧**（例如 `"9099:8080"`），容器内部保持 `8080` 即可。
-> - 如家宽有公网 IPv6、希望 Concord 永久直连 IPv6 代理节点但不干扰局域网 IPv4 分流，可取消 [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml) 中 `concord_mgmt` 的固定 ULA + NAT66 注释。
+> - 如家宽有公网 IPv6、希望 Concord 永久直连 IPv6 代理节点，可取消 [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml) 中 `concord_mgmt` 的固定 ULA + NAT66 注释并在覆写策略开启 `network.ipv6: true`；`dns.ipv6` 的取值取决于主路由 LAN 侧是否保持 IPv6 双栈（见 [IPv6 配置说明](#预设二旁路由透明网关)）。
 
 启动后通过 `http://<宿主机IP>:3030`（或局域网其他设备访问 `http://192.168.1.2:8080`）进入 Web UI，导入订阅并点击 **「旁路由透明网关」**。
 
@@ -286,7 +286,8 @@ networks:
 | **面板提示「缺少 TUN 权限」无法点击透明网关** | 当前以情况 1 的普通桥接容器启动，缺少 `NET_ADMIN` 或 `/dev/net/tun`。请按情况 2（`gateway-host.yml`）或情况 3（`gateway.yml`）重新创建容器。 |
 | **能解析域名但无法访问外网** | 确认 `/dev/net/tun`、`NET_ADMIN` 与 `net.ipv4.ip_forward=1` 均已生效，并在 Web UI **实时日志 → 查看核心进程标准输出** 确认 `concord0` TUN 创建成功。 |
 | **局域网设备访问内网服务变慢或不通** | 检查 **覆写策略 → TUN → `route-exclude-address`** 是否包含你的局域网 CIDR；`macvlan` 模式下确认 `rp_filter=0` 已生效。 |
-| **家宽有 IPv6，想用 IPv6 连节点但不让局域网绕路** | 在 `macvlan` 模式的 `concord_mgmt` 启用固定 ULA + Docker NAT66 并在覆写策略开启 `network.ipv6: true`，同时保持 `dns.ipv6: false` 并关闭主路由 LAN 侧 IPv6 DNS 广播（RDNSS）。 |
+| **家宽有 IPv6，想用 IPv6 连节点但不干扰分流** | 按局域网是否关闭 RA 区分：① **已关闭主路由 LAN 侧 RA/RDNSS**（仅网关用 IPv6 连节点）：在 `macvlan` 模式的 `concord_mgmt` 启用固定 ULA + Docker NAT66、开启 `network.ipv6: true`，可保持 `dns.ipv6: false`；② **主路由保持 IPv4/IPv6 双栈**（设备仍持有公网 IPv6）：必须同时满足 `dns.ipv6: true` **且** `fake-ip-filter` 包含 `geosite:cn` 与 `geosite:connectivity-check`（如需网关走 IPv6 连节点再开启 `network.ipv6: true`）。详见 [IPv6 配置说明](#预设二旁路由透明网关)。 |
+| **双栈环境下国内 App/H5 偶发打不开或超时** | 确认未误删 `fake-ip-filter` 中的 `geosite:cn` 与 `geosite:connectivity-check`，且 `dns.ipv6: true` 与二者同时生效（避免仅含 `AAAA` 的探测域名及国内域名返回空记录）；若仍偶发超时或断连，可按需将 `tcp-concurrent` 设为 `false`，并确认 `default-nameserver` / `nameserver` 使用国内直连 DNS（如 `223.5.5.5`、`119.29.29.29`）。 |
 
 ---
 
@@ -404,6 +405,17 @@ curl -fsSL https://raw.githubusercontent.com/LastNever/concord-client/main/scrip
 
 - **单设备按需接入（推荐先用此方式测试）**：将目标设备（电视、游戏主机 PS5/Switch/Xbox、手机、电脑）网络设为静态 IP，把 **默认网关** 与 **DNS** 均指向 `192.168.1.2`。
 - **全屋自动接管**：在主路由 LAN DHCP 设置中，将下发的 **默认网关** 与 **主 DNS** 设为 `192.168.1.2`（确保该 IP 不在 DHCP 地址池范围内）。
+
+#### IPv6 配置说明（按局域网拓扑区分）
+
+默认 **「旁路由透明网关」** 预设保持 `network.ipv6: false` 与 `dns.ipv6: false`，并已在 `fake-ip-filter` 中内置 `geosite:cn` 与 `geosite:connectivity-check`。如需使用 IPv6，请按局域网拓扑区分以下两种场景配置（勿一概保持 `dns.ipv6: false`）：
+
+- **场景 A：仅网关自身用 IPv6 连节点，且已关闭主路由 LAN 侧 IPv6 广播（RA/RDNSS）**
+  - 在 `macvlan` 模式的 `concord_mgmt` 启用固定 ULA + Docker NAT66，在覆写策略开启 `network.ipv6: true`，可保持 `dns.ipv6: false`。
+- **场景 B：主路由保持 IPv4/IPv6 双栈（局域网设备仍持有公网 IPv6 地址，如未关闭 RA）**
+  - **必须同时满足**两项配置：`dns.ipv6: true` **且** `fake-ip-filter` 包含 `geosite:cn` 与 `geosite:connectivity-check`（`gateway` 预设已内置，请勿删除）；如需网关自身 IPv6 出站/连 V6 节点，同时开启 `network.ipv6: true`。
+  - **原因**：双栈终端（例如部分 Android / ColorOS 设备会周期性请求仅含 `AAAA` 的探测域名 `conn-service-cn-07/08.allawntech.com`）依赖国内及探测域名的 `AAAA` 记录。单独开启 `dns.ipv6: true` 但缺少 `geosite:cn`，或含 `geosite:cn` 但 `dns.ipv6: false`，都会使这些域名 `AAAA` 返回为空，从而导致京东、美团等双栈 App/H5 页面偶发打不开。两者同时开启后，国内及探测域名返回真实 `A` + `AAAA`，海外域名仍返回 `198.18.x.x` Fake-IP 且 `AAAA` 为空。
+  - **补充排障**：若双栈环境下部分国内 H5/App 仍偶发超时或断连，可按需将 `tcp-concurrent` 设为 `false`，并确认上游 DNS（`default-nameserver` / `nameserver`）使用国内直连 DNS（如 `223.5.5.5`、`119.29.29.29`）而非可能切到海外解析的主路由。
 
 ---
 

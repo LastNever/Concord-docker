@@ -275,7 +275,7 @@ networks:
 
 > **Port Changes & IPv6 Outbound**:
 > - To change the host Web UI port, edit only the left side of `ports:` (e.g. `"9099:8080"`), keeping container port `8080` unchanged.
-> - For permanent IPv6 outbound (fixed ULA + Docker NAT66 without breaking IPv4 Fake-IP routing), uncomment the IPv6 IPAM section under `concord_mgmt` in [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml).
+> - For permanent IPv6 outbound (fixed ULA + Docker NAT66), uncomment the IPv6 IPAM section under `concord_mgmt` in [`examples/docker-compose.gateway.yml`](examples/docker-compose.gateway.yml) and enable `network.ipv6: true` in Overrides. Whether to set `dns.ipv6` to `false` or `true` depends on whether your main router keeps LAN IPv6 dual-stack enabled (see [IPv6 Configuration](#preset-2-transparent-gateway)).
 
 Open `http://<HOST-IP>:3030` (or `http://192.168.1.2:8080` from another LAN device), import a profile, and click **Transparent Gateway**.
 
@@ -287,7 +287,8 @@ Open `http://<HOST-IP>:3030` (or `http://192.168.1.2:8080` from another LAN devi
 | **Web UI shows "Missing TUN Privileges"** | Container was started in unprivileged bridge mode (Case 1). Redeploy with Case 2 (`gateway-host.yml`) or Case 3 (`gateway.yml`). |
 | **DNS resolves but no external traffic** | Verify `/dev/net/tun`, `NET_ADMIN`, and `net.ipv4.ip_forward=1`, and inspect **Logs → Core Process Output** to confirm `concord0` TUN creation. |
 | **LAN traffic broken or slow** | Ensure your LAN CIDR is included in **Overrides → TUN → `route-exclude-address`** and (in `macvlan` mode) `rp_filter=0` is active. |
-| **Use IPv6 proxy nodes without LAN IPv6 bypass** | Enable fixed ULA + Docker NAT66 on `concord_mgmt` (`network.ipv6: true`), keep `dns.ipv6: false`, and disable main-router LAN IPv6 RDNSS. |
+| **Use IPv6 proxy nodes without breaking LAN routing** | Choose based on router RA/RDNSS: **(A) LAN IPv6 RA/RDNSS disabled** (gateway-only IPv6 outbound): enable fixed ULA + Docker NAT66 on `concord_mgmt` and `network.ipv6: true`; you can keep `dns.ipv6: false`. **(B) Dual-stack LAN** (devices still hold public IPv6): both `dns.ipv6: true` **and** `fake-ip-filter` entries `geosite:cn` + `geosite:connectivity-check` are required (also enable `network.ipv6: true` if dialing IPv6 nodes). See [IPv6 Configuration](#preset-2-transparent-gateway). |
+| **Domestic apps / H5 intermittently fail or time out on dual-stack LAN** | Verify `dns.ipv6: true` is paired with `geosite:cn` and `geosite:connectivity-check` in `fake-ip-filter` (otherwise `AAAA`-only probe and domestic domains return empty). If timeouts persist, try `tcp-concurrent: false` and ensure `default-nameserver` / `nameserver` point to direct domestic DNS (e.g. `223.5.5.5`, `119.29.29.29`). |
 
 ---
 
@@ -405,6 +406,17 @@ No proxy app is required on LAN devices (assuming gateway IP `192.168.1.2`):
 
 - **Per-device opt-in (recommended for testing)**: Set a static IP on the device (smart TV, PS5/Switch/Xbox, phone, PC) with both **Default Gateway** and **DNS** set to `192.168.1.2`.
 - **Whole-LAN routing**: Set your main router's LAN DHCP **Default Gateway** and **Primary DNS** to `192.168.1.2` (keeping `192.168.1.2` outside the DHCP pool).
+
+#### IPv6 Configuration (By LAN Topology)
+
+The default **Transparent Gateway** preset keeps `network.ipv6: false` and `dns.ipv6: false`, and already includes `geosite:cn` and `geosite:connectivity-check` in `fake-ip-filter`. When IPv6 is needed, choose the matching scenario rather than blindly keeping `dns.ipv6: false`:
+
+- **Scenario A: Gateway-only IPv6 outbound, with main-router LAN IPv6 broadcasts (RA/RDNSS) disabled**
+  - Enable fixed ULA + Docker NAT66 on `concord_mgmt` (`macvlan` mode) and set `network.ipv6: true` in Overrides; `dns.ipv6` can stay `false`.
+- **Scenario B: Main router stays IPv4/IPv6 dual-stack (LAN devices keep public IPv6 addresses, e.g. RA enabled)**
+  - **Both settings are required together**: `dns.ipv6: true` **and** `geosite:cn` + `geosite:connectivity-check` in `fake-ip-filter` (built into the `gateway` preset — do not remove them). If the gateway itself also needs IPv6 outbound / IPv6 proxy nodes, enable `network.ipv6: true` as well.
+  - **Why**: Dual-stack clients (for example, some Android / ColorOS devices periodically querying `AAAA`-only probe domains such as `conn-service-cn-07/08.allawntech.com`) rely on `AAAA` records for domestic and connectivity-check domains. Enabling `dns.ipv6: true` without `geosite:cn`, or keeping `geosite:cn` while `dns.ipv6: false`, returns empty `AAAA` answers and causes intermittent failures in dual-stack apps/H5 (e.g. JD, Meituan). With both enabled, domestic and probe domains return real `A` + `AAAA`, while overseas domains continue returning `198.18.x.x` Fake-IP with empty `AAAA`.
+  - **Troubleshooting**: If some domestic H5 pages or apps still intermittently time out or drop on a dual-stack LAN, set `tcp-concurrent: false` as needed and verify that `default-nameserver` / `nameserver` use direct domestic DNS (e.g. `223.5.5.5`, `119.29.29.29`) rather than a main router that may switch to overseas resolution.
 
 ---
 

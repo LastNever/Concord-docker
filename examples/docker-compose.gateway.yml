@@ -84,8 +84,10 @@ networks:
     # Optional: Permanent IPv6 outbound via fixed private ULA + host NAT66 (never breaks
     # when residential ISP rotates dynamic public IPv6 prefixes!). Requires Docker daemon
     # with `"ipv6": true, "ip6tables": true` and enabling `network.ipv6: true` in Concord
-    # Overrides (keep `dns.ipv6: false` so LAN clients stay cleanly on IPv4 Fake-IP while
-    # Concord itself can dial IPv6-only / IPv4-blocked proxy nodes):
+    # Overrides so Concord itself can dial IPv6-only / IPv4-blocked proxy nodes.
+    # For `dns.ipv6`: keep `false` only if main-router LAN IPv6 RA/RDNSS is disabled;
+    # on dual-stack LANs, enable `dns.ipv6: true` while keeping `geosite:cn` and
+    # `geosite:connectivity-check` in `fake-ip-filter` (see README for details):
     # enable_ipv6: true
     # ipam:
     #   config:
