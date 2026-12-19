@@ -37,6 +37,7 @@ export function formatDate(isoOrUnix: string | number | undefined): string {
 }
 
 export function latencyTone(delay?: number): 'good' | 'warn' | 'bad' | 'idle' {
+  if (delay === -1) return 'bad';
   if (delay === undefined || delay <= 0) return 'idle';
   if (delay < 180) return 'good';
   if (delay < 450) return 'warn';
