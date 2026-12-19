@@ -543,7 +543,7 @@ pub fn preset_overrides(name: &str, current: Overrides) -> Option<Overrides> {
             ov.tun.auto_redirect = None;
             ov.tun.auto_detect_interface = Some(true);
             ov.tun.strict_route = Some(true);
-            ov.tun.mtu = Some(9000);
+            ov.tun.mtu = Some(1500);
             ov.tun.congestion_controller = "cubic".to_string();
             ov.tun.dns_hijack = vec!["any:53".to_string(), "tcp://any:53".to_string()];
             ov.tun.route_exclude_address = vec![
@@ -558,7 +558,7 @@ pub fn preset_overrides(name: &str, current: Overrides) -> Option<Overrides> {
 
             ov.sniffer.enable = true;
             ov.sniffer.parse_pure_ip = Some(true);
-            ov.sniffer.override_destination = Some(true);
+            ov.sniffer.override_destination = Some(false);
             ov.sniffer.http_ports = vec!["80".to_string(), "8080-8880".to_string()];
             ov.sniffer.tls_ports = vec!["443".to_string(), "8443".to_string()];
             ov.sniffer.quic_ports = vec!["443".to_string(), "8443".to_string()];
@@ -814,5 +814,42 @@ rules:
             assert!(excl.contains(&want.to_string()), "route-exclude missing {want}");
         }
         assert_eq!(excl.iter().filter(|s| s.as_str() == "10.0.0.0/8").count(), 1);
+    }
+
+    #[test]
+    fn test_gateway_preset_sniffer_override_destination_and_tun_mtu() {
+        let def = default_overrides();
+        assert_eq!(def.sniffer.override_destination, Some(false));
+
+        let ov = preset_overrides("gateway", def).unwrap();
+        assert_eq!(ov.sniffer.override_destination, Some(false));
+        assert_eq!(ov.tun.mtu, Some(1500));
+
+        let mitm = default_mitm_config();
+        let out = synthesize(&SynthesizeOptions {
+            base_yaml: "mixed-port: 7890\nrules:\n  - MATCH,DIRECT\n",
+            overrides: &ov,
+            mitm: &mitm,
+            external_controller: "127.0.0.1:9090",
+            internal_secret: "sec",
+        })
+        .unwrap();
+        let parsed: Value = serde_yaml::from_slice(&out).unwrap();
+
+        assert_eq!(
+            parsed["sniffer"]["override-destination"].as_bool(),
+            Some(false)
+        );
+        assert_eq!(
+            parsed["sniffer"]["sniff"]["HTTP"]["override-destination"].as_bool(),
+            Some(true)
+        );
+        assert!(parsed["sniffer"]["sniff"]["TLS"]
+            .get("override-destination")
+            .is_none());
+        assert!(parsed["sniffer"]["sniff"]["QUIC"]
+            .get("override-destination")
+            .is_none());
+        assert_eq!(parsed["tun"]["mtu"].as_i64(), Some(1500));
     }
 }

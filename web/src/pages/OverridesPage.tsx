@@ -552,7 +552,7 @@ export function OverridesPage() {
             <div className="fl-tonal px-4 py-3 flex items-center justify-between">
               <span className="text-sm">override-destination</span>
               <Switch
-                checked={ov.sniffer.overrideDestination ?? true}
+                checked={ov.sniffer.overrideDestination ?? false}
                 onChange={(overrideDestination) =>
                   setOv({ ...ov, sniffer: { ...ov.sniffer, overrideDestination } })
                 }

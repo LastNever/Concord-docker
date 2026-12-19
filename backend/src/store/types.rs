@@ -390,7 +390,7 @@ pub fn default_overrides() -> Overrides {
         sniffer: SnifferOverride {
             enable: false,
             parse_pure_ip: Some(true),
-            override_destination: Some(true),
+            override_destination: Some(false),
             http_ports: vec!["80".to_string(), "8080-8880".to_string()],
             tls_ports: vec!["443".to_string(), "8443".to_string()],
             quic_ports: vec!["443".to_string(), "8443".to_string()],
